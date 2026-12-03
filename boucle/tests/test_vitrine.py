@@ -30,7 +30,7 @@ def test_statut_preuve(tmp_path):
 def test_page_sans_aucune_prevision(tmp_path):
     f = vitrine.construire(tmp_path, tmp_path / "_site", datetime(2026, 12, 3, tzinfo=timezone.utc))
     h = f.read_text(encoding="utf-8")
-    assert "Aucune prévision émise" in h and "Vérifier une prévision" in h
+    assert "Aucune prévision émise" in h and "Procédure de vérification" in h
 
 
 def test_page_avec_scores_et_copie_des_preuves(tmp_path):
@@ -48,7 +48,7 @@ def test_page_avec_scores_et_copie_des_preuves(tmp_path):
     h = vitrine.construire(tmp_path, sortie).read_text(encoding="utf-8")
     assert "+20,0%" in h                       # skill = 1 - 0.04/0.05
     assert "ancrée dans Bitcoin" in h and "en attente du bloc" in h
-    assert "trop tôt pour conclure" in h
+    assert "échantillon insuffisant pour conclure" in h
     for f in ("2026-12-03.json", "2026-12-03.json.ots", "2026-12-10.json.ots"):
         assert (sortie / "previsions" / "hh_spot" / f).exists()
     # la copie est identique octet pour octet : la preuve reste vérifiable depuis la page
@@ -58,4 +58,4 @@ def test_page_avec_scores_et_copie_des_preuves(tmp_path):
 
 def test_alerte_trop_beau():
     s = {"notees": 12, "en_attente": 0, "total": 12, "skill": 0.4, "couv_modele": 0.8, "couv_naif": 0.8}
-    assert "trop beau" in vitrine.tuiles("hh_spot", s)
+    assert "résultat inhabituel" in vitrine.tuiles("hh_spot", s)
