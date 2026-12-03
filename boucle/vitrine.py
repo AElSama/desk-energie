@@ -1,0 +1,456 @@
+"""Vitrine publique : une page HTML statique, régénérée par la CI, qui montre les prévisions
+contre la réalité, le score du modèle contre le naïf et la preuve d'horodatage de chaque prévision.
+
+    python -m boucle.vitrine --sortie _site
+
+Bibliothèque standard uniquement. La page ne lit que `previsions/` et `scores/`, déjà publics :
+aucun prix de bourse, rien du dépôt privé. Les fichiers .json et .ots sont copiés à côté de la
+page pour que chacun puisse télécharger la prévision et sa preuve, et la vérifier lui-même.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import html
+import json
+import math
+import shutil
+import sys
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+
+# Marqueurs binaires du format .ots (opentimestamps-client, attestations)
+TAG_BITCOIN = bytes.fromhex("0588960d73d71901")
+TAG_EN_ATTENTE = bytes.fromhex("83dfe30d2ef90c8e")
+
+CIBLES = {
+    "hh_spot": {
+        "titre": "Henry Hub spot à une semaine",
+        "unite": "$/MMBtu",
+        "fmt": "{:.2f}",
+        "quoi": "Prix spot du gaz Henry Hub (EIA, série RNGWHHD) sept jours après l'émission. "
+                "Émise chaque jeudi.",
+        "naif": "marche aléatoire avec la volatilité historique sur 3 ans",
+    },
+    "stockage_l48": {
+        "titre": "Variation hebdo du stock de gaz US",
+        "unite": "Bcf",
+        "fmt": "{:+.0f}",
+        "quoi": "Injection ou soutirage de la semaine dans les stockages US Lower 48 (EIA), "
+                "émise avant la publication du rapport du jeudi.",
+        "naif": "moyenne des 5 dernières années pour la même semaine",
+    },
+}
+SEUIL_CONCLURE = 30
+
+
+@dataclass
+class Prevision:
+    cible: str
+    fichier: str
+    doc: dict
+    sha256: str
+    preuve: str  # "bitcoin", "en_attente", "absente"
+    score: dict = field(default_factory=dict)
+
+    @property
+    def date_cible(self) -> date:
+        return date.fromisoformat(self.doc.get("date_cible") or self.doc["semaine_cible"])
+
+    @property
+    def emise(self) -> datetime:
+        return datetime.fromisoformat(self.doc["emise_le_utc"])
+
+    def q(self, qui: str, tau: str) -> float:
+        return float(self.doc[qui]["quantiles"][tau])
+
+    @property
+    def notee(self) -> bool:
+        return self.score.get("statut") == "notee"
+
+    @property
+    def realise(self) -> float | None:
+        return float(self.score["realise"]) if self.notee else None
+
+
+def statut_preuve(ots: Path) -> str:
+    if not ots.exists():
+        return "absente"
+    d = ots.read_bytes()
+    if TAG_BITCOIN in d:
+        return "bitcoin"
+    return "en_attente" if TAG_EN_ATTENTE in d else "absente"
+
+
+def charger(racine: Path) -> dict[str, list[Prevision]]:
+    out: dict[str, list[Prevision]] = {}
+    for cible in CIBLES:
+        scores = {}
+        f_sc = racine / "scores" / f"{cible}.csv"
+        if f_sc.exists():
+            with open(f_sc, encoding="utf-8", newline="") as fh:
+                scores = {r["fichier"]: r for r in csv.DictReader(fh)}
+        prevs = []
+        for f in sorted((racine / "previsions" / cible).glob("*.json")):
+            brut = f.read_bytes()
+            prevs.append(Prevision(cible, f.name, json.loads(brut), hashlib.sha256(brut).hexdigest(),
+                                   statut_preuve(f.with_name(f.name + ".ots")), scores.get(f.name, {})))
+        out[cible] = sorted(prevs, key=lambda p: (p.date_cible, p.emise))
+    return out
+
+
+def stats(prevs: list[Prevision]) -> dict:
+    n = [p for p in prevs if p.notee]
+    s = {"notees": len(n), "en_attente": sum(p.score.get("statut", "en_attente") == "en_attente" for p in prevs),
+         "total": len(prevs), "skill": None, "couv_modele": None, "couv_naif": None}
+    if n:
+        pm = sum(float(p.score["pinball_modele"]) for p in n)
+        pn = sum(float(p.score["pinball_naif"]) for p in n)
+        s["skill"] = 1 - pm / pn if pn else None
+        s["couv_modele"] = sum(p.score["dans_80_modele"] == "True" for p in n) / len(n)
+        s["couv_naif"] = sum(p.score["dans_80_naif"] == "True" for p in n) / len(n)
+    return s
+
+
+# ---------------------------------------------------------------- graphiques SVG
+
+L, H = 720, 300
+MG, MD, MH, MB = 56, 16, 16, 36  # marges gauche, droite, haut, bas
+e = html.escape
+
+
+def _graduations(lo: float, hi: float, n: int = 5) -> list[float]:
+    if hi <= lo:
+        hi = lo + 1
+    brut = (hi - lo) / n
+    puiss = 10 ** math.floor(math.log10(brut))
+    pas = next(m * puiss for m in (1, 2, 2.5, 5, 10) if m * puiss >= brut)
+    v = (lo // pas) * pas
+    out = []
+    while v <= hi + 1e-9:
+        if v >= lo - 1e-9:
+            out.append(round(v, 10))
+        v += pas
+    return out
+
+
+def _axes(y0: float, y1: float, x0: date, x1: date, fmt_y) -> tuple[str, callable, callable]:
+    def X(d: date) -> float:
+        span = (x1 - x0).days or 1
+        return MG + (d - x0).days / span * (L - MG - MD)
+
+    def Y(v: float) -> float:
+        return H - MB - (v - y0) / (y1 - y0) * (H - MH - MB)
+
+    parts = []
+    for t in _graduations(y0, y1):
+        parts.append(f'<line class="grille" x1="{MG}" x2="{L - MD}" y1="{Y(t):.1f}" y2="{Y(t):.1f}"/>'
+                     f'<text class="axe" x="{MG - 8}" y="{Y(t) + 4:.1f}" text-anchor="end">{e(fmt_y(t))}</text>')
+    n = 4
+    vus = set()
+    for i in range(n + 1):
+        d = x0 + timedelta(days=round((x1 - x0).days * i / n))
+        if d in vus:
+            continue
+        vus.add(d)
+        anc = "start" if i == 0 else "end" if i == n else "middle"
+        parts.append(f'<text class="axe" x="{X(d):.1f}" y="{H - 12}" text-anchor="{anc}">{d.isoformat()}</text>')
+    parts.append(f'<line class="base" x1="{MG}" x2="{L - MD}" y1="{H - MB}" y2="{H - MB}"/>')
+    return "".join(parts), X, Y
+
+
+def _domaine_x(dates: list[date]) -> tuple[date, date]:
+    x0, x1 = min(dates), max(dates)
+    marge = max(timedelta(days=7), (x1 - x0) * 0.05)
+    return x0 - marge, x1 + marge
+
+
+def svg_intervalles(cible: str, prevs: list[Prevision]) -> str:
+    cfg = CIBLES[cible]
+    fmt = cfg["fmt"]
+    if not prevs:
+        return '<p class="vide">Aucune prévision émise pour l\'instant.</p>'
+    vals = [p.q(w, t) for p in prevs for w in ("modele", "naif") for t in ("0.05", "0.95")]
+    vals += [p.realise for p in prevs if p.notee]
+    lo, hi = min(vals), max(vals)
+    pad = (hi - lo) * 0.08 or 1
+    x0, x1 = _domaine_x([p.date_cible for p in prevs])
+    axes, X, Y = _axes(lo - pad, hi + pad, x0, x1, lambda v: fmt.format(v))
+    pas = min((b.date_cible - a.date_cible).days for a, b in zip(prevs, prevs[1:])) if len(prevs) > 1 else 30
+    larg = max(4.0, min(16.0, 0.45 * pas / max((x1 - x0).days, 1) * (L - MG - MD)))
+    marks = []
+    for p in prevs:
+        x = X(p.date_cible)
+        q = {t: p.q("modele", t) for t in ("0.05", "0.10", "0.25", "0.50", "0.75", "0.90", "0.95")}
+        nb, nh = p.q("naif", "0.10"), p.q("naif", "0.90")
+        info = (f"Cible {p.date_cible.isoformat()} · émise {p.emise:%Y-%m-%d %H:%M} UTC\n"
+                f"Modèle : médiane {fmt.format(q['0.50'])}, 80 % [{fmt.format(q['0.10'])} ; {fmt.format(q['0.90'])}]\n"
+                f"Naïf : 80 % [{fmt.format(nb)} ; {fmt.format(nh)}]\n"
+                + (f"Réalisé : {fmt.format(p.realise)}" if p.notee else "Réalisé : en attente"))
+        g = [f'<g class="marque"><title>{e(info)}</title>',
+             f'<rect class="cible-survol" x="{x - larg:.1f}" y="{MH}" width="{2 * larg:.1f}" height="{H - MH - MB}"/>']
+        for (a, b), cls in ((("0.05", "0.95"), "b90"), (("0.10", "0.90"), "b80"), (("0.25", "0.75"), "b50")):
+            g.append(f'<rect class="{cls}" x="{x - larg / 2:.1f}" y="{Y(q[b]):.1f}" width="{larg:.1f}" '
+                     f'height="{max(Y(q[a]) - Y(q[b]), 1):.1f}" rx="2"/>')
+        g.append(f'<line class="mediane" x1="{x - larg / 2 - 2:.1f}" x2="{x + larg / 2 + 2:.1f}" '
+                 f'y1="{Y(q["0.50"]):.1f}" y2="{Y(q["0.50"]):.1f}"/>')
+        xn = x + larg / 2 + 5
+        g.append(f'<line class="naif" x1="{xn:.1f}" x2="{xn:.1f}" y1="{Y(nh):.1f}" y2="{Y(nb):.1f}"/>'
+                 f'<line class="naif" x1="{xn - 3:.1f}" x2="{xn + 3:.1f}" y1="{Y(nh):.1f}" y2="{Y(nh):.1f}"/>'
+                 f'<line class="naif" x1="{xn - 3:.1f}" x2="{xn + 3:.1f}" y1="{Y(nb):.1f}" y2="{Y(nb):.1f}"/>')
+        if p.notee:
+            g.append(f'<circle class="realise" cx="{x:.1f}" cy="{Y(p.realise):.1f}" r="4.5"/>')
+        g.append("</g>")
+        marks.append("".join(g))
+    titre = f"Prévisions {cfg['titre'].lower()} contre la réalité"
+    return (f'<svg viewBox="0 0 {L} {H}" role="img" aria-label="{e(titre)}">{axes}{"".join(marks)}</svg>')
+
+
+def svg_skill(cible: str, prevs: list[Prevision]) -> str:
+    n = [p for p in prevs if p.notee]
+    if not n:
+        att = [p for p in prevs if not p.notee]
+        quand = (f" La première échoit le {min(p.date_cible for p in att).isoformat()}." if att else "")
+        return (f'<p class="vide">Le score apparaîtra dès la première prévision échue et notée.{e(quand)}</p>')
+    pts, pm, pn = [], 0.0, 0.0
+    for p in n:
+        pm += float(p.score["pinball_modele"])
+        pn += float(p.score["pinball_naif"])
+        pts.append((p.date_cible, (1 - pm / pn) * 100 if pn else 0.0))
+    ys = [v for _, v in pts] + [0.0]
+    lo, hi = min(ys), max(ys)
+    pad = max((hi - lo) * 0.15, 5)
+    x0, x1 = _domaine_x([d for d, _ in pts])
+    axes, X, Y = _axes(lo - pad, hi + pad, x0, x1, lambda v: f"{v:+.0f} %")
+    zero = f'<line class="zero" x1="{MG}" x2="{L - MD}" y1="{Y(0):.1f}" y2="{Y(0):.1f}"/>'
+    chemin = " ".join(f"{'M' if i == 0 else 'L'}{X(d):.1f},{Y(v):.1f}" for i, (d, v) in enumerate(pts))
+    pts_svg = "".join(
+        f'<g class="marque"><title>{e(f"{d.isoformat()} · skill cumulé {v:+.1f} % après {i + 1} prévision(s)")}</title>'
+        f'<circle class="cible-survol" cx="{X(d):.1f}" cy="{Y(v):.1f}" r="10"/>'
+        f'<circle class="pt-skill" cx="{X(d):.1f}" cy="{Y(v):.1f}" r="4"/></g>'
+        for i, (d, v) in enumerate(pts))
+    return (f'<svg viewBox="0 0 {L} {H}" role="img" aria-label="Skill cumulé du modèle contre le naïf">'
+            f'{axes}{zero}<path class="ligne-skill" d="{chemin}"/>{pts_svg}'
+            f'<text class="axe" x="{L - MD}" y="{Y(0) - 6:.1f}" text-anchor="end">0 = aussi bon que le naïf</text></svg>')
+
+
+# ---------------------------------------------------------------- page
+
+def _pct(v, signe=False) -> str:
+    if v is None:
+        return "n/d"
+    return f"{v:+.1%}".replace(".", ",") if signe else f"{v:.0%}"
+
+
+def tuiles(cible: str, s: dict) -> str:
+    alerte = ""
+    if s["notees"] < SEUIL_CONCLURE:
+        alerte = (f'<p class="note">{s["notees"]} prévision(s) notée(s) sur {SEUIL_CONCLURE} minimum : '
+                  f'trop tôt pour conclure, les chiffres sont affichés tels quels.</p>')
+    if s["notees"] >= 10 and s["skill"] is not None and s["skill"] > 0.25:
+        alerte += '<p class="note alerte">Skill supérieur à 25 % : trop beau, à vérifier avant d\'y croire.</p>'
+    t = [("Émises", str(s["total"])), ("Notées", str(s["notees"])), ("En attente", str(s["en_attente"])),
+         ("Skill vs naïf", _pct(s["skill"], True)),
+         ("Couverture 80 %", f'{_pct(s["couv_modele"])} <small>naïf {_pct(s["couv_naif"])}</small>')]
+    return ('<div class="tuiles">' + "".join(f'<div class="tuile"><span>{a}</span><b>{b}</b></div>' for a, b in t)
+            + "</div>" + alerte)
+
+
+BADGES = {
+    "bitcoin": '<span class="badge ok">✓ ancrée dans Bitcoin</span>',
+    "en_attente": '<span class="badge att">◷ en attente du bloc</span>',
+    "absente": '<span class="badge ko">✗ preuve absente</span>',
+}
+
+
+def tableau(cible: str, prevs: list[Prevision]) -> str:
+    fmt = CIBLES[cible]["fmt"]
+    lignes = []
+    for p in sorted(prevs, key=lambda p: p.emise, reverse=True):
+        if p.notee:
+            dedans = p.score.get("dans_80_modele") == "True"
+            res = (f'{fmt.format(p.realise)} <span class="{"ok" if dedans else "ko"}">'
+                   f'{"✓ dans" if dedans else "✗ hors"} 80 %</span>')
+        else:
+            res = '<span class="discret">abandonnée</span>' if p.score.get("statut") == "abandonnee" \
+                else '<span class="discret">en attente</span>'
+        lien = f"previsions/{cible}/{p.fichier}"
+        lignes.append(
+            "<tr>"
+            f'<td>{p.emise:%Y-%m-%d %H:%M}</td><td>{p.date_cible.isoformat()}</td>'
+            f'<td class="num">{fmt.format(p.q("modele", "0.50"))}</td>'
+            f'<td class="num">{fmt.format(p.q("modele", "0.10"))} à {fmt.format(p.q("modele", "0.90"))}</td>'
+            f'<td class="num">{fmt.format(p.q("naif", "0.10"))} à {fmt.format(p.q("naif", "0.90"))}</td>'
+            f"<td>{res}</td>"
+            f'<td>{BADGES[p.preuve]}<br><a href="{e(lien)}" download>.json</a> · '
+            f'<a href="{e(lien)}.ots" download>.ots</a> · '
+            f'<code title="SHA-256 complet : {p.sha256}">{p.sha256[:12]}…</code></td>'
+            "</tr>")
+    if not lignes:
+        return ""
+    return ('<div class="defile"><table><thead><tr><th>Émise (UTC)</th><th>Cible</th><th>Médiane</th>'
+            '<th>80 % modèle</th><th>80 % naïf</th><th>Réalisé</th><th>Preuve</th></tr></thead><tbody>'
+            + "".join(lignes) + "</tbody></table></div>")
+
+
+def section(cible: str, prevs: list[Prevision]) -> str:
+    cfg = CIBLES[cible]
+    s = stats(prevs)
+    return f"""
+<section id="{cible}">
+  <h2>{e(cfg['titre'])} <small>({e(cfg['unite'])})</small></h2>
+  <p class="discret">{e(cfg['quoi'])} Référence naïve : {e(cfg['naif'])}.</p>
+  {tuiles(cible, s)}
+  <div class="carte">
+    <h3>Prévisions contre réalité</h3>
+    <div class="legende">
+      <span><i class="lg b50"></i>50 %</span><span><i class="lg b80"></i>80 %</span><span><i class="lg b90"></i>90 % (modèle)</span>
+      <span><i class="lg naif"></i>80 % naïf</span><span><i class="lg realise"></i>réalisé (EIA)</span>
+    </div>
+    {svg_intervalles(cible, prevs)}
+  </div>
+  <div class="carte">
+    <h3>Skill cumulé contre le naïf</h3>
+    <p class="discret">1 − perte quantile du modèle / perte du naïf, cumulée depuis la première prévision. Au-dessus de 0, le modèle fait mieux.</p>
+    {svg_skill(cible, prevs)}
+  </div>
+  {tableau(cible, prevs)}
+</section>"""
+
+
+CSS = """
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grille:#e7e7e7;--base:#c2c2c2;
+--bord:rgba(11,11,11,.1);--s1:#257de0;--s2:#f47230;--ok:#006c10;--ko:#dc3c3d;--att:#9a6a00;--lien:#1b64be}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--page:#0b0b0b;--surface:#191919;
+--ink:#efefef;--ink2:#9c9c9c;--grille:#303030;--base:#474747;--bord:rgba(255,255,255,.1);--s1:#338ced;--s2:#e76624;
+--ok:#53c556;--ko:#eb6263;--att:#fbb315;--lien:#84b9f3}}
+:root[data-theme="dark"]{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grille:#303030;
+--base:#474747;--bord:rgba(255,255,255,.1);--s1:#338ced;--s2:#e76624;--ok:#53c556;--ko:#eb6263;--att:#fbb315;--lien:#84b9f3}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 8px}h2{margin:48px 0 4px;font-size:1.4rem}h2 small{color:var(--ink2);font-weight:400}
+h3{margin:0 0 8px;font-size:1rem}a{color:var(--lien)}
+.discret,.axe{color:var(--ink2)}.chapo{font-size:1.1rem;max-width:720px}
+.preuves{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:24px 0}
+.preuves div,.carte,.tuile{background:var(--surface);border:1px solid var(--bord);border-radius:10px}
+.preuves div{padding:14px 16px}.preuves b{display:block;margin-bottom:4px}
+.carte{padding:16px;margin:16px 0}
+.tuiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:16px 0 8px}
+.tuile{padding:10px 14px}.tuile span{display:block;color:var(--ink2);font-size:.85rem}.tuile b{font-size:1.35rem}
+.tuile small{font-size:.8rem;color:var(--ink2);font-weight:400}
+.note{font-size:.9rem;color:var(--ink2);margin:4px 0}.alerte{color:var(--ko)}
+svg{width:100%;height:auto;display:block;font-size:12px}
+@media (max-width:600px){svg{font-size:22px}}
+svg .axe{fill:var(--ink2);font-variant-numeric:tabular-nums}.grille{stroke:var(--grille);stroke-width:1}
+.base{stroke:var(--base)}.zero{stroke:var(--base);stroke-dasharray:4 4}
+.b90{fill:var(--s1);opacity:.18}.b80{fill:var(--s1);opacity:.35}.b50{fill:var(--s1);opacity:.7}
+.mediane{stroke:var(--ink);stroke-width:2}.naif{stroke:var(--s2);stroke-width:2}
+.realise{fill:var(--ink);stroke:var(--surface);stroke-width:2}
+.ligne-skill{fill:none;stroke:var(--s1);stroke-width:2}.pt-skill{fill:var(--s1);stroke:var(--surface);stroke-width:2}
+.cible-survol{fill:transparent}.marque:hover .cible-survol{fill:var(--grille);opacity:.5}
+.legende{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.85rem;color:var(--ink2);margin-bottom:8px}
+.lg{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.lg.b50{background:var(--s1);opacity:.7}.lg.b80{background:var(--s1);opacity:.35}.lg.b90{background:var(--s1);opacity:.18}
+.lg.naif{width:3px;background:var(--s2)}.lg.realise{border-radius:50%;background:var(--ink)}
+.vide{color:var(--ink2);padding:24px 8px;text-align:center}
+.defile{overflow-x:auto;margin-top:16px}
+table{border-collapse:collapse;width:100%;font-size:.88rem;background:var(--surface)}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--grille);vertical-align:top}
+th{color:var(--ink2);font-weight:600}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+td{white-space:nowrap}code{font-size:.8rem}
+.ok{color:var(--ok)}.ko{color:var(--ko)}.badge{font-size:.8rem;font-weight:600}.badge.att{color:var(--att)}
+ol li{margin:6px 0}footer{margin-top:56px;color:var(--ink2);font-size:.85rem;border-top:1px solid var(--grille);padding-top:16px}
+"""
+
+
+def page(donnees: dict[str, list[Prevision]], maintenant: datetime) -> str:
+    toutes = [p for v in donnees.values() for p in v]
+    n_btc = sum(p.preuve == "bitcoin" for p in toutes)
+    derniere = max((p.emise for p in toutes), default=None)
+    sections = "".join(section(c, donnees[c]) for c in CIBLES)
+    derniere_txt = f"{derniere:%Y-%m-%d %H:%M} UTC" if derniere else "aucune"
+    return f"""<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prévisions publiques du desk</title>
+<meta name="description" content="Prévisions gaz (Henry Hub, stockage US) publiées avant les faits, horodatées dans Bitcoin et notées contre un modèle naïf.">
+<style>{CSS}</style></head>
+<body><main>
+<p class="discret">Desk énergie · prévisions publiques</p>
+<h1>Des prévisions publiées avant les faits, notées sans retouche</h1>
+<p class="chapo">Chaque semaine, un robot publie des prévisions sur le gaz américain avec leur incertitude,
+les ancre dans la blockchain Bitcoin, puis les note contre la réalité et contre un modèle naïf.
+Les bonnes comme les mauvaises restent affichées.</p>
+<div class="preuves">
+  <div><b>Datées avant les faits</b>Chaque prévision a une preuve OpenTimestamps : un bloc Bitcoin atteste qu'elle existait avant sa date cible. {n_btc} sur {len(toutes)} ancrées à ce jour.</div>
+  <div><b>Jamais modifiées</b>Une prévision publiée ne se réécrit pas : un octet changé et la preuve tombe. La CI refuse toute modification.</div>
+  <div><b>Notées contre un naïf</b>Score par perte quantile (pinball). Le modèle doit battre une référence simple, sinon il ne sert à rien.</div>
+</div>
+<p class="discret">Mise à jour le {maintenant:%Y-%m-%d %H:%M} UTC · dernière prévision émise : {derniere_txt}.
+<a href="#verifier">Vérifier une prévision soi-même</a></p>
+{sections}
+<section id="verifier">
+<h2>Vérifier une prévision soi-même</h2>
+<p>Pas besoin de me faire confiance, ni à GitHub. Pour n'importe quelle ligne des tableaux :</p>
+<ol>
+<li>Télécharge le fichier <b>.json</b> (la prévision) et le fichier <b>.ots</b> (sa preuve).</li>
+<li>Va sur <a href="https://opentimestamps.org" rel="noopener">opentimestamps.org</a>, onglet « Stamp &amp; Verify », et dépose les deux fichiers.</li>
+<li>Le site affiche le bloc Bitcoin et sa date. Elle doit précéder la date cible de la prévision : c'est la preuve qu'elle n'a pas été écrite après coup.</li>
+<li>Option : compare l'empreinte SHA-256 du .json (<code>sha256sum fichier.json</code>) à celle du tableau. En ligne de commande, <code>pip install opentimestamps-client</code> puis <code>ots verify fichier.json.ots</code> (avec un nœud Bitcoin local).</li>
+</ol>
+<p class="discret">« En attente du bloc » : la preuve a été déposée auprès des calendriers OpenTimestamps et sera
+complétée avec le bloc Bitcoin au passage suivant du robot (quelques heures). Elle est déjà vérifiable par le site.</p>
+</section>
+<section id="methode">
+<h2>Méthode, en bref</h2>
+<ul>
+<li><b>Henry Hub</b> : médiane égale au dernier prix (aucune prétention sur la direction), incertitude par volatilité EWMA. Le pari est de mieux calibrer le risque que le naïf.</li>
+<li><b>Stockage US</b> : moyenne 5 ans corrigée de l'anomalie des 4 dernières semaines (les écarts météo persistent).</li>
+<li><b>Score</b> : perte quantile moyenne sur 7 quantiles (5 % à 95 %), skill = 1 − perte modèle / perte naïf. Couverture 80 % : part des réalisations tombées dans l'intervalle 10 %–90 %, à comparer à 80 %.</li>
+<li><b>Lecture honnête</b> : en backtest (choisi en connaissant le passé, donc pas une preuve), les modèles battent à peine le naïf (+1,4 % et +1,3 %). Seules les prévisions horodatées ci-dessus comptent, et il en faut au moins {SEUIL_CONCLURE} par cible avant de conclure.</li>
+</ul>
+</section>
+<footer>
+Données réalisées : U.S. Energy Information Administration (EIA), domaine public. Aucun prix de bourse sous licence n'est publié ici.
+Analyse statistique, pas un conseil en investissement : aucune recommandation d'achat ou de vente.
+Page générée automatiquement par GitHub Actions à partir des fichiers publiés.
+</footer>
+</main></body></html>
+"""
+
+
+def construire(racine: Path, sortie: Path, maintenant: datetime | None = None) -> Path:
+    maintenant = maintenant or datetime.now(timezone.utc)
+    donnees = charger(racine)
+    if sortie.exists():
+        shutil.rmtree(sortie)
+    sortie.mkdir(parents=True)
+    for cible, prevs in donnees.items():
+        d = sortie / "previsions" / cible
+        d.mkdir(parents=True, exist_ok=True)
+        for p in prevs:
+            src = racine / "previsions" / cible / p.fichier
+            shutil.copy2(src, d / p.fichier)
+            ots = src.with_name(src.name + ".ots")
+            if ots.exists():
+                shutil.copy2(ots, d / ots.name)
+    (sortie / "index.html").write_text(page(donnees, maintenant), encoding="utf-8")
+    (sortie / ".nojekyll").write_text("", encoding="utf-8")
+    return sortie / "index.html"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="boucle.vitrine")
+    ap.add_argument("--sortie", default="_site")
+    args = ap.parse_args(argv)
+    f = construire(RACINE, Path(args.sortie))
+    print(f"vitrine : {f}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

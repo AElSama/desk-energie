@@ -5,6 +5,7 @@
     python -m boucle backtest  # backtest walk-forward (affiché, non publié)
     python -m pytest boucle/tests
     python -m boucle garde --base <sha>   # vérifie que previsions/ est en ajout seul
+    python -m boucle vitrine --sortie _site  # page publique (prévisions, scores, preuves)
 """
 from __future__ import annotations
 
@@ -90,13 +91,20 @@ def cmd_garde(args) -> int:
     return 1 if erreurs else 0
 
 
+def cmd_vitrine(args) -> int:
+    from . import vitrine
+    print(f"vitrine : {vitrine.construire(RACINE, Path(args.sortie))}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="boucle")
-    ap.add_argument("commande", choices=["prevoir", "horodater", "noter", "backtest", "garde"])
+    ap.add_argument("commande", choices=["prevoir", "horodater", "noter", "backtest", "garde", "vitrine"])
+    ap.add_argument("--sortie", default="_site", help="dossier de sortie de la vitrine")
     ap.add_argument("--base", help="commit de référence pour la garde")
     ap.add_argument("--maintenant", help="horodatage UTC forcé (tests uniquement)")
     args = ap.parse_args(argv)
-    return {"prevoir": cmd_prevoir, "horodater": cmd_horodater, "noter": cmd_noter, "backtest": cmd_backtest, "garde": cmd_garde}[args.commande](args)
+    return {"prevoir": cmd_prevoir, "horodater": cmd_horodater, "noter": cmd_noter, "backtest": cmd_backtest, "garde": cmd_garde, "vitrine": cmd_vitrine}[args.commande](args)
 
 
 if __name__ == "__main__":

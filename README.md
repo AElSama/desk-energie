@@ -20,6 +20,18 @@ jamais ici.
 Le moteur de valorisation (switching optimal par Longstaff-Schwartz bivarié, validé contre Ly Vath-Pham et
 Carmona-Ludkovski) vient de [gas-storage-optimal-switching](https://github.com/AElSama/gas-storage-optimal-switching).
 
+## Vitrine publique
+
+Une page web, régénérée par GitHub Actions après chaque run de la boucle
+([`.github/workflows/vitrine.yml`](.github/workflows/vitrine.yml), code dans
+[`boucle/vitrine.py`](boucle/vitrine.py)) : prévisions Henry Hub et stockage US contre la réalité
+(intervalles 50/80/90 %), skill cumulé contre le naïf, et pour chaque prévision son `.json`, sa preuve
+`.ots` et la marche à suivre pour la vérifier sur opentimestamps.org. Elle ne lit que `previsions/` et
+`scores/`. Aperçu local : `python -m boucle vitrine --sortie _site` puis ouvrir `_site/index.html`.
+
+Mise en ligne : *Settings > Pages > Source : GitHub Actions*. Sur un dépôt privé, GitHub Pages
+demande un plan payant ; le dépôt est fait pour être public.
+
 ## Les règles du desk
 
 1. **Le code produit les chiffres, l'IA écrit, vérifie et résume, l'humain décide.** Aucune IA ne passe d'ordre.
