@@ -242,6 +242,107 @@ def svg_skill(cible: str, prevs: list[Prevision]) -> str:
             f'<text class="axe" x="{L - MD}" y="{Y(0) - 6:.1f}" text-anchor="end">0 = aussi bon que le naïf</text></svg>')
 
 
+# ---------------------------------------------------------------- calibration
+
+TAUX = ("0.05", "0.10", "0.25", "0.50", "0.75", "0.90", "0.95")
+INTERVALLES = (("50 %", "0.25", "0.75", 0.50), ("80 %", "0.10", "0.90", 0.80), ("90 %", "0.05", "0.95", 0.90))
+
+
+def horizon(p: Prevision) -> str:
+    h = p.doc.get("horizon_jours_ouvres")
+    return f"{h} j. ouvrés" if h is not None else "rapport suivant"
+
+
+def _pinball(p: Prevision, qui: str) -> float:
+    y = p.realise
+    return sum(max(float(t) * (y - p.q(qui, t)), (float(t) - 1) * (y - p.q(qui, t))) for t in TAUX) / len(TAUX)
+
+
+def _dans(p: Prevision, qui: str, bas: str, haut: str) -> bool:
+    return p.q(qui, bas) <= p.realise <= p.q(qui, haut)
+
+
+def plage_binomiale(n: int, p: float, niveau: float = 0.90) -> tuple[int, int]:
+    """Nombre de réalisations dans l'intervalle compatible avec une couverture vraie p :
+    [lo, hi] tel que P(X < lo) <= (1-niveau)/2 et P(X > hi) <= (1-niveau)/2, X ~ B(n, p)."""
+    a = (1 - niveau) / 2
+    pmf = [math.comb(n, k) * p ** k * (1 - p) ** (n - k) for k in range(n + 1)]
+    cum, lo = 0.0, 0
+    while lo < n and cum + pmf[lo] <= a:
+        cum += pmf[lo]
+        lo += 1
+    cum, hi = 0.0, n
+    while hi > 0 and cum + pmf[hi] <= a:
+        cum += pmf[hi]
+        hi -= 1
+    return lo, hi
+
+
+def calibration(prevs: list[Prevision]) -> list[dict]:
+    """Une ligne par horizon, plus « tous horizons » s'il y en a plusieurs."""
+    n = [p for p in prevs if p.notee]
+    groupes: dict[str, list[Prevision]] = {}
+    for p in n:
+        groupes.setdefault(horizon(p), []).append(p)
+    groupes = dict(sorted(groupes.items()))
+    if len(groupes) > 1:
+        groupes["tous horizons"] = n
+    lignes = []
+    for h, g in groupes.items():
+        l = {"horizon": h, "n": len(g)}
+        for qui in ("modele", "naif"):
+            l[f"pinball_{qui}"] = sum(_pinball(p, qui) for p in g) / len(g)
+            for nom, bas, haut, _ in INTERVALLES:
+                l[f"couv{nom}_{qui}"] = sum(_dans(p, qui, bas, haut) for p in g) / len(g)
+            l[f"sous_{qui}"] = {t: sum(p.realise <= p.q(qui, t) for p in g) / len(g) for t in TAUX}
+        l["skill"] = 1 - l["pinball_modele"] / l["pinball_naif"] if l["pinball_naif"] else None
+        lo, hi = plage_binomiale(len(g), 0.80)
+        k = round(l["couv80 %_modele"] * len(g))
+        l["plage80"] = (lo, hi)
+        l["verdict80"] = ("trop tôt pour conclure" if len(g) < SEUIL_CONCLURE
+                          else "intervalles trop étroits" if k < lo
+                          else "intervalles trop larges" if k > hi else "compatible avec 80 %")
+        lignes.append(l)
+    return lignes
+
+
+def carte_calibration(cible: str, prevs: list[Prevision]) -> str:
+    lignes = calibration(prevs)
+    intro = ('<p class="discret">Couverture : part des réalisations tombées dans l\'intervalle central, à comparer '
+             'au niveau visé. Perte quantile moyenne sur les 7 quantiles (≈ CRPS / 2, plus petit = mieux). '
+             f'Aucune conclusion en deçà de {SEUIL_CONCLURE} prévisions notées par horizon.</p>')
+    if not lignes:
+        return (f'<div class="carte"><h3>Calibration par horizon</h3>{intro}'
+                '<p class="vide">Trop tôt pour conclure : aucune prévision notée.</p></div>')
+    fmt = "{:.3f}" if cible == "hh_spot" else "{:.1f}"
+    corps = []
+    for l in lignes:
+        petit = l["n"] < SEUIL_CONCLURE
+        couv = "".join(f'<td class="num">{_pct(l[f"couv{nom}_modele"])} <small>naïf {_pct(l[f"couv{nom}_naif"])}</small></td>'
+                       for nom, *_ in INTERVALLES)
+        lo, hi = l["plage80"]
+        corps.append(
+            f'<tr class="{"provisoire" if petit else ""}"><td>{e(l["horizon"])}</td><td class="num">{l["n"]}</td>{couv}'
+            f'<td class="num">{fmt.format(l["pinball_modele"])} <small>naïf {fmt.format(l["pinball_naif"])}</small></td>'
+            f'<td class="num">{_pct(l["skill"], True)}</td>'
+            f'<td title="Plage binomiale à 90 % pour une couverture vraie de 80 % : {lo} à {hi} sur {l["n"]}">'
+            f'{e(l["verdict80"])}</td></tr>')
+    tete = ('<tr><th>Horizon</th><th>Notées</th>'
+            + "".join(f"<th>Couverture {nom.replace(' ', '&nbsp;')}</th>" for nom, *_ in INTERVALLES)
+            + "<th>Perte quantile</th><th>Skill</th><th>Verdict 80 %</th></tr>")
+    tous = lignes[-1]
+    fiab = ("<tr><th>Quantile visé</th>" + "".join(f'<th class="num">{float(t):.0%}</th>' for t in TAUX) + "</tr>"
+            + "".join(f'<tr><td>{qui_txt}</td>' + "".join(f'<td class="num">{_pct(tous[f"sous_{qui}"][t])}</td>' for t in TAUX)
+                      + "</tr>" for qui, qui_txt in (("modele", "Modèle"), ("naif", "Naïf"))))
+    alerte = (f'<p class="note">Trop tôt pour conclure : {tous["n"]} prévision(s) notée(s) sur {SEUIL_CONCLURE}. '
+              'Chiffres affichés à titre indicatif.</p>' if tous["n"] < SEUIL_CONCLURE else "")
+    return (f'<div class="carte"><h3>Calibration par horizon</h3>{intro}{alerte}'
+            f'<div class="defile"><table><thead>{tete}</thead><tbody>{"".join(corps)}</tbody></table></div>'
+            '<p class="discret" style="margin-top:16px">Fréquence observée des réalisations sous chaque quantile '
+            '(calibration parfaite : égale au quantile visé).</p>'
+            f'<div class="defile"><table><tbody>{fiab}</tbody></table></div></div>')
+
+
 # ---------------------------------------------------------------- page
 
 def _pct(v, signe=False) -> str:
@@ -324,6 +425,7 @@ def section(cible: str, prevs: list[Prevision]) -> str:
     <p class="discret">1 − perte quantile du modèle / perte du naïf, cumulée depuis la première prévision. Au-dessus de 0, le modèle fait mieux.</p>
     {svg_skill(cible, prevs)}
   </div>
+  {carte_calibration(cible, prevs)}
   {tableau(cible, prevs)}
 </section>"""
 
@@ -364,6 +466,7 @@ svg .axe{fill:var(--ink2);font-variant-numeric:tabular-nums}.grille{stroke:var(-
 .lg.b50{background:var(--s1);opacity:.7}.lg.b80{background:var(--s1);opacity:.35}.lg.b90{background:var(--s1);opacity:.18}
 .lg.naif{width:3px;background:var(--s2)}.lg.realise{border-radius:50%;background:var(--ink)}
 .vide{color:var(--ink2);padding:24px 8px;text-align:center}
+.provisoire td{color:var(--ink2)}td small{color:var(--ink2)}
 .defile{overflow-x:auto;margin-top:16px}
 table{border-collapse:collapse;width:100%;font-size:.88rem;background:var(--surface)}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--grille);vertical-align:top}

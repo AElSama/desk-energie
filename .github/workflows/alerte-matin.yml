@@ -1,0 +1,53 @@
+name: Alerte du matin
+
+# Jours ouvrés à 10:00 UTC (11:00 heure de Paris l'hiver, 12:00 l'été) : vérifie que la boucle de
+# 06:15 UTC a réussi et que les prévisions dues sont sur main. Sinon le job échoue (mail GitHub)
+# et une issue « Alerte du matin » est ouverte ou complétée (notification). Elle se ferme seule
+# au premier contrôle sans anomalie. Ne touche jamais à previsions/.
+on:
+  schedule:
+    - cron: "0 10 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+jobs:
+  controler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPOT: ${{ github.repository }}
+      TITRE: "Alerte du matin : prévisions non publiées"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Runs du jour de la boucle
+        run: |
+          gh api "repos/$DEPOT/actions/workflows/boucle-previsions.yml/runs?branch=main&created=%3E%3D$(date -u +%F)&per_page=50" > runs.json
+      - name: Contrôler
+        id: controle
+        run: python -m boucle.controle --runs runs.json --rapport rapport.md
+      - name: Ouvrir ou compléter l'issue d'alerte
+        if: failure() && steps.controle.outcome == 'failure'
+        run: |
+          n=$(gh api "repos/$DEPOT/issues?state=open&per_page=100" --jq "[.[] | select(.title == \"$TITRE\") | .number][0] // empty")
+          if [ -n "$n" ]; then
+            gh api "repos/$DEPOT/issues/$n/comments" -F body=@rapport.md > /dev/null
+          else
+            gh api "repos/$DEPOT/issues" -f title="$TITRE" -F body=@rapport.md > /dev/null
+          fi
+      - name: Fermer l'alerte si tout est rentré dans l'ordre
+        if: success()
+        run: |
+          for n in $(gh api "repos/$DEPOT/issues?state=open&per_page=100" --jq ".[] | select(.title == \"$TITRE\") | .number"); do
+            gh api "repos/$DEPOT/issues/$n/comments" -f body="Contrôle du $(date -u +%F) : OK, alerte levée." > /dev/null
+            gh api -X PATCH "repos/$DEPOT/issues/$n" -f state=closed > /dev/null
+          done
