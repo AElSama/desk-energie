@@ -539,7 +539,8 @@ quel que soit le résultat.</p>
   <div><b>Notées contre un naïf</b>Évaluation par perte quantile (pinball) contre une référence simple, émise au même instant. Un modèle n'a de valeur que s'il fait mieux que cette référence.</div>
 </div>
 <p class="discret">Mise à jour le {maintenant:%Y-%m-%d %H:%M} UTC · dernière prévision émise : {derniere_txt}.
-<a href="#verifier">Procédure de vérification</a></p>
+<a href="#verifier">Procédure de vérification</a> ·
+<a href="stockage/">Démo : valorisation d'un stockage de gaz</a></p>
 {section_note(racine) if racine else ""}
 {sections}
 <section id="verifier">
@@ -591,6 +592,11 @@ def construire(racine: Path, sortie: Path, maintenant: datetime | None = None) -
     d_notes = racine / _note.DOSSIER
     if d_notes.exists():
         shutil.copytree(d_notes, sortie / _note.DOSSIER)
+    demo = racine / "vitrine" / "stockage"
+    if demo.exists():  # démo statique de valorisation du stockage (HTML + JS, calcul dans le navigateur)
+        (sortie / "stockage").mkdir()
+        for nom in ("index.html", "moteur.js", "demo.js"):
+            shutil.copy2(demo / nom, sortie / "stockage" / nom)
     (sortie / "index.html").write_text(page(donnees, maintenant, racine), encoding="utf-8")
     (sortie / ".nojekyll").write_text("", encoding="utf-8")
     return sortie / "index.html"
