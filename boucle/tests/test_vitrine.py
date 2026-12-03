@@ -31,6 +31,7 @@ def test_page_sans_aucune_prevision(tmp_path):
     f = vitrine.construire(tmp_path, tmp_path / "_site", datetime(2026, 12, 3, tzinfo=timezone.utc))
     h = f.read_text(encoding="utf-8")
     assert "Aucune prévision émise" in h and "Procédure de vérification" in h
+    assert vitrine.NOTE_STOCKAGE in h and "storage_research_note.pdf" in h
 
 
 def test_page_avec_scores_et_copie_des_preuves(tmp_path):

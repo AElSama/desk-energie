@@ -19,6 +19,8 @@ jamais ici.
 
 Le moteur de valorisation (switching optimal par Longstaff-Schwartz bivarié, validé contre Ly Vath-Pham et
 Carmona-Ludkovski) vient de [gas-storage-optimal-switching](https://github.com/AElSama/gas-storage-optimal-switching).
+Note de recherche associée (anglais, 4 pages) : [valorisation et couverture d'un stockage sur la prévision
+Henry Hub de l'EIA](https://github.com/AElSama/gas-storage-optimal-switching/blob/main/docs/storage_research_note.pdf).
 
 ## Vitrine publique
 

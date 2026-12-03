@@ -25,6 +25,9 @@ from . import note as _note
 
 RACINE = Path(__file__).resolve().parent.parent
 
+NOTE_STOCKAGE = ("https://github.com/AElSama/gas-storage-optimal-switching/blob/main/"
+                 "docs/storage_research_note.pdf")
+
 # Marqueurs binaires du format .ots (opentimestamps-client, attestations)
 TAG_BITCOIN = bytes.fromhex("0588960d73d71901")
 TAG_EN_ATTENTE = bytes.fromhex("83dfe30d2ef90c8e")
@@ -554,6 +557,10 @@ quel que soit le résultat.</p>
 </ol>
 <p class="discret">« En attente du bloc » : la preuve est déposée auprès des calendriers OpenTimestamps et sera complétée
 avec le bloc Bitcoin lors de l'exécution automatique suivante (quelques heures). Elle est déjà vérifiable sur le site.</p>
+</section>
+<section id="recherche">
+<h2>Recherche : valorisation d'un stockage de gaz</h2>
+<p>Note de recherche (anglais, 4 pages) : un cycle de stockage valorisé sur la prévision Henry Hub de l'EIA (STEO, domaine public) par switching optimal (LSMC bivarié découplé), validé contre des cas à solution connue, avec séparation intrinsèque / extrinsèque, deltas par mois, backtest de couverture et limites. <a href="{NOTE_STOCKAGE}">Lire la note (PDF)</a> · <a href="https://github.com/AElSama/gas-storage-optimal-switching">code et tests</a>.</p>
 </section>
 <section id="methode">
 <h2>Méthodologie</h2>
