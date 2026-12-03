@@ -119,3 +119,18 @@ python -m boucle note               # note hebdo (vendredi)
 python -m boucle backtest           # backtest walk-forward
 python -m boucle garde --base <sha> # vérifie l'ajout seul dans previsions/
 ```
+
+## Alerte du matin
+
+`.github/workflows/alerte-matin.yml`, jours ouvrés à 10:00 UTC (11 h ou midi à Paris) : `python -m
+boucle.controle` vérifie que la boucle du jour a réussi et que les prévisions dues sont sur main
+(Henry Hub le jeudi, vendredi en rattrapage ; stockage de la semaine close du lundi au jeudi). En cas
+de trou, le job échoue (mail GitHub) et une issue « Alerte du matin » est ouverte, puis fermée seule
+au premier contrôle sans anomalie. Le contrôle ne lit que le dépôt et l'API Actions.
+
+## Calibration sur la vitrine
+
+Par cible et par horizon : couverture réelle des intervalles 50/80/90 % contre la visée, perte
+quantile (≈ CRPS / 2) et skill, modèle contre naïf, fréquence des réalisations sous chaque quantile.
+Verdict sur la couverture 80 % par plage binomiale à 90 %, affiché « trop tôt pour conclure » sous
+30 prévisions notées.

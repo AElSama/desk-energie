@@ -59,3 +59,44 @@ def test_page_avec_scores_et_copie_des_preuves(tmp_path):
 def test_alerte_trop_beau():
     s = {"notees": 12, "en_attente": 0, "total": 12, "skill": 0.4, "couv_modele": 0.8, "couv_naif": 0.8}
     assert "résultat inhabituel" in vitrine.tuiles("hh_spot", s)
+
+
+def _p(realise, h=5, qm=None, qn=None):
+    qm = qm or {t: 3.0 + (float(t) - 0.5) for t in Q}
+    qn = qn or {t: 3.0 + 2 * (float(t) - 0.5) for t in Q}
+    doc = {"emise_le_utc": "2026-12-03T06:15:00+00:00", "cible": "hh_spot", "date_cible": "2026-12-10",
+           "horizon_jours_ouvres": h, "modele": {"quantiles": qm}, "naif": {"quantiles": qn}}
+    return vitrine.Prevision("hh_spot", "x.json", doc, "0" * 64, "bitcoin",
+                             {"statut": "notee", "realise": str(realise)})
+
+
+def test_plage_binomiale():
+    lo, hi = vitrine.plage_binomiale(30, 0.8)
+    assert (lo, hi) == (20, 27)   # B(30 ; 0,8) : P(X<=19) = 2,6 %, P(X>=28) = 4,4 %
+    assert vitrine.plage_binomiale(1, 0.8) == (0, 1)
+
+
+def test_calibration_cas_connu():
+    # médiane 3,0 ; réalisé 3,0 : dans tous les intervalles, sous les quantiles >= 50 %
+    l = vitrine.calibration([_p(3.0), _p(3.0)])
+    assert len(l) == 1 and l[0]["n"] == 2 and l[0]["horizon"] == "5 j. ouvrés"
+    assert l[0]["couv80 %_modele"] == 1.0 and l[0]["sous_modele"]["0.25"] == 0.0 and l[0]["sous_modele"]["0.50"] == 1.0
+    assert l[0]["verdict80"] == "trop tôt pour conclure"
+    # pinball modèle : moyenne de (1-tau)*|q-3| pour tau>0,5 et tau*|q-3| pour tau<0,5, |q-3| = |tau-0,5|
+    attendu = sum(min(float(t), 1 - float(t)) * abs(float(t) - 0.5) for t in Q) / 7
+    assert abs(l[0]["pinball_modele"] - attendu) < 1e-12
+    assert abs(l[0]["pinball_naif"] - 2 * attendu) < 1e-12 and abs(l[0]["skill"] - 0.5) < 1e-12
+
+
+def test_calibration_par_horizon_et_verdict():
+    prevs = [_p(3.0, h=5) for _ in range(30)] + [_p(9.0, h=6)]
+    l = vitrine.calibration(prevs)
+    assert [x["horizon"] for x in l] == ["5 j. ouvrés", "6 j. ouvrés", "tous horizons"]
+    assert l[0]["verdict80"] == "intervalles trop larges"   # 30/30 dedans, hors de [20 ; 27]
+    assert l[2]["n"] == 31 and l[1]["couv80 %_modele"] == 0.0
+    h = vitrine.carte_calibration("hh_spot", prevs)
+    assert "Calibration par horizon" in h and "Trop tôt pour conclure" not in h
+
+
+def test_calibration_vide():
+    assert "Trop tôt pour conclure" in vitrine.carte_calibration("hh_spot", [])
