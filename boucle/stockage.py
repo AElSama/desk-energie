@@ -3,8 +3,9 @@
 Définition de la cible :
 - semaine cible = semaine qui suit la dernière semaine publiée par l'EIA (fin de semaine le vendredi) ;
 - valeur réalisée = stock(semaine cible) - stock(semaine précédente), tels que publiés à la notation ;
-- une prévision n'est valide que si elle est émise avant le jeudi qui suit la semaine cible à
-  14:00 UTC (le rapport sort à 10:30 heure de New York, soit 14:30 ou 15:30 UTC). Après, on refuse.
+- une prévision n'est valide que si elle est émise avant 14:00 UTC le jour de publication du rapport
+  de la semaine cible (jeudi 10:30 heure de New York, soit 14:30 ou 15:30 UTC, mais mercredi ou
+  vendredi les semaines de férié : voir calendrier_eia.py). Après, on refuse.
 
 - naïf  : moyenne des variations de la même semaine sur les 5 années précédentes
           (le repère standard du marché) ;
@@ -23,7 +24,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import QUANTILES, meteo as _meteo
+from . import QUANTILES, calendrier_eia, meteo as _meteo
 
 CODE = "NW2_EPG0_SWO_R48_BCF"
 NOM = "stockage_l48"
@@ -35,8 +36,9 @@ HEURE_LIMITE_UTC = 14
 
 
 def limite_emission(semaine_cible: pd.Timestamp) -> pd.Timestamp:
-    return (pd.Timestamp(semaine_cible).normalize() + pd.Timedelta(days=6)
-            + pd.Timedelta(hours=HEURE_LIMITE_UTC)).tz_localize("UTC")
+    """14:00 UTC le jour de publication : au moins 30 min avant (10:30 ou 12:00 à New York)."""
+    jour = calendrier_eia.publication(semaine_cible).tz_localize(None).normalize()
+    return (jour + pd.Timedelta(hours=HEURE_LIMITE_UTC)).tz_localize("UTC")
 
 
 def moyenne_5ans(delta: pd.Series, date: pd.Timestamp) -> float:

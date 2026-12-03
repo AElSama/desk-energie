@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import hh, meteo, stockage
+from . import calendrier_eia, hh, meteo, stockage
 from .score import dans_intervalle, pinball
 
 
@@ -47,8 +47,13 @@ def backtest_hh(serie: pd.Series, debut="2016-01-01", fin=None, frequence="W-WED
 
 
 def emission_stockage(L: pd.Timestamp) -> pd.Timestamp:
-    """Premier run de la boucle après le rapport de la semaine L : le vendredi suivant, 06:15 UTC."""
-    return (pd.Timestamp(L) + pd.Timedelta(days=7, hours=6, minutes=15)).tz_localize("UTC")
+    """Premier run de la boucle (jours ouvrés, 06:15 UTC) après la publication réelle du rapport de la
+    semaine L : en général le vendredi, mais le jeudi, le lundi ou plus tard les semaines de férié."""
+    pub = calendrier_eia.publication(L)
+    e = pub.normalize() + pd.Timedelta(hours=6, minutes=15)
+    while e <= pub or e.weekday() >= 5:
+        e += pd.Timedelta(days=1)
+    return e
 
 
 def backtest_stockage(stock: pd.Series, debut="2016-01-01", obs: pd.DataFrame | None = None,
