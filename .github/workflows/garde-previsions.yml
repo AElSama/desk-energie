@@ -1,0 +1,27 @@
+name: Garde des prévisions
+
+# Refuse toute modification ou suppression d'une prévision déjà publiée, et tout antidatage.
+on:
+  push:
+    paths: ["previsions/**"]
+  pull_request:
+    paths: ["previsions/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  garde:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r boucle/requirements.txt
+      - name: Vérifier l'ajout seul
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: python -m boucle garde --base "$BASE"

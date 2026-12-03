@@ -1,0 +1,47 @@
+name: Boucle de prévisions
+
+# Jours ouvrés à 06:15 UTC : bien avant le rapport stockage EIA (jeudi 10:30 New York).
+on:
+  schedule:
+    - cron: "15 6 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: boucle-previsions
+  cancel-in-progress: false
+
+jobs:
+  prevoir-et-noter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: boucle/requirements.txt
+      - run: pip install -r boucle/requirements.txt
+      - name: Tests (aucune prévision si un test échoue)
+        run: python -m pytest -q boucle/tests
+      - name: Émettre les prévisions dues
+        run: python -m boucle prevoir
+      - name: Horodater dans Bitcoin (OpenTimestamps) et compléter les preuves en attente
+        run: python -m boucle horodater
+      - name: Noter les prévisions échues
+        run: python -m boucle noter
+      - name: Publier
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add previsions scores
+          if git diff --cached --quiet; then
+            echo "Rien de nouveau."
+            exit 0
+          fi
+          git commit -m "Prévisions et scores du $(date -u +%Y-%m-%d)"
+          python -m boucle garde --base "$GITHUB_SHA"
+          git push
