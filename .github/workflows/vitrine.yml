@@ -9,7 +9,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths: ["previsions/**", "scores/**", "notes/**", "boucle/note.py", "boucle/vitrine.py", ".github/workflows/vitrine.yml"]
+    paths: ["previsions/**", "scores/**", "notes/**", "boucle/note.py", "boucle/vitrine.py", "vitrine/**", ".github/workflows/vitrine.yml"]
   workflow_dispatch:
 
 permissions:
