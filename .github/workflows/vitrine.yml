@@ -1,0 +1,47 @@
+name: Vitrine publique
+
+# Régénère et publie la page vitrine (GitHub Pages) après chaque run de la boucle de prévisions,
+# et à chaque changement de la vitrine sur main. Bibliothèque standard Python uniquement.
+on:
+  workflow_run:
+    workflows: ["Boucle de prévisions"]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ["previsions/**", "scores/**", "boucle/vitrine.py", ".github/workflows/vitrine.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  construire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main   # après la boucle : prendre le commit qu'elle vient de pousser
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m boucle.vitrine --sortie _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  publier:
+    needs: construire
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - id: deploiement
+        uses: actions/deploy-pages@v4
