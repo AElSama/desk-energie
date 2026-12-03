@@ -11,13 +11,19 @@ Définition de la cible :
 - modèle: naïf + alpha + beta x écart moyen des 4 dernières semaines publiées à leur moyenne 5 ans
           (persistance des anomalies météo). alpha, beta par MCO sur l'historique disponible.
 Quantiles des deux : résidus empiriques des semaines de la même saison (+/- 6 semaines).
+
+Modèle v1 (météo, `prevoir(..., meteo=...)`) : le v0 + gamma_h x écart HDD + gamma_c x écart CDD de la
+semaine cible à ceux des 5 mêmes semaines que le naïf (degrés-jours CPC, voir meteo.py). La semaine
+cible est en grande partie écoulée à l'émission : ses premiers jours sont observés, les derniers
+viennent des prévisions NOAA émises au plus tard la veille. L'apprentissage, lui, utilise la météo
+observée des semaines passées (toutes publiées avant l'émission).
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from . import QUANTILES
+from . import QUANTILES, meteo as _meteo
 
 CODE = "NW2_EPG0_SWO_R48_BCF"
 NOM = "stockage_l48"
@@ -59,7 +65,20 @@ def _meme_saison(semaines: np.ndarray, s0: int) -> np.ndarray:
     return np.minimum(dist, 52 - dist) <= DEMI_SAISON
 
 
-def prevoir(stock: pd.Series, emise: pd.Timestamp | None = None, table: pd.DataFrame | None = None) -> dict:
+def table_meteo(table: pd.DataFrame, hebdo: pd.DataFrame) -> pd.DataFrame:
+    """Ajoute à la table les écarts de degrés-jours observés à leur moyenne des 5 mêmes semaines."""
+    t = table.copy()
+    h = hebdo.reindex(t.index)
+    m = np.array([_meteo.m5_meteo(hebdo, d) for d in t.index]).reshape(-1, 2)
+    t["d_hdd"] = h["hdd"].values - m[:, 0]
+    t["d_cdd"] = h["cdd"].values - m[:, 1]
+    return t
+
+
+def prevoir(stock: pd.Series, emise: pd.Timestamp | None = None, table: pd.DataFrame | None = None,
+            meteo: tuple[pd.DataFrame, pd.DataFrame] | None = None) -> dict:
+    """meteo = (info connue à l'émission via meteo.connu_a, sommes hebdo observées via meteo.hebdo_observe).
+    `table` doit alors venir de table_meteo. Sans météo : modèle v0."""
     stock = stock.dropna().sort_index()
     derniere = stock.index[-1]
     cible = derniere + pd.Timedelta(days=7)
@@ -69,16 +88,31 @@ def prevoir(stock: pd.Series, emise: pd.Timestamp | None = None, table: pd.DataF
         if emise >= limite_emission(cible):
             raise ValueError("trop tard : le rapport de la semaine cible est (presque) publié")
 
-    t = table.loc[:derniere] if table is not None else _table(stock)
+    if table is None:
+        table = _table(stock)
+        if meteo is not None:
+            table = table_meteo(table, meteo[1])
+    t = table.loc[:derniere]
     m5_cible = moyenne_5ans(t["delta"].reindex(t.index.union([cible])), cible)
     if np.isnan(m5_cible):
         raise ValueError("pas assez d'historique pour la moyenne 5 ans")
 
     # échantillon d'apprentissage : x = anomalie à t, y = écart à t+1 (tout est publié)
-    app = pd.DataFrame({"x": t["anomalie"].shift(1), "y": t["ecart"], "semaine": t["semaine"]}).dropna()
+    x_meteo = None
+    if meteo is not None:
+        info, hebdo = meteo
+        sem = _meteo.somme_semaine(info, cible)
+        mh, mc = _meteo.m5_meteo(hebdo.loc[:derniere], cible)
+        if sem is not None and not np.isnan(mh):
+            x_meteo = (sem[0] - mh, sem[1] - mc, sem[2])
+    cols = {"x": t["anomalie"].shift(1), "y": t["ecart"], "semaine": t["semaine"]}
+    if x_meteo is not None:
+        cols |= {"dh": t["d_hdd"], "dc": t["d_cdd"]}
+    app = pd.DataFrame(cols).dropna()
     if len(app) < 150:
         raise ValueError("pas assez d'historique pour l'ajustement")
-    X = np.column_stack([np.ones(len(app)), app["x"].values])
+    X = np.column_stack([np.ones(len(app)), app["x"].values]
+                        + ([app["dh"].values, app["dc"].values] if x_meteo is not None else []))
     coef, *_ = np.linalg.lstsq(X, app["y"].values, rcond=None)
     alpha, beta = float(coef[0]), float(coef[1])
     resid_mod = app["y"].values - X @ coef
@@ -90,6 +124,16 @@ def prevoir(stock: pd.Series, emise: pd.Timestamp | None = None, table: pd.DataF
 
     anomalie = float(t["anomalie"].iloc[-1])
     point_mod = m5_cible + alpha + beta * anomalie
+    params = {"alpha": round(alpha, 3), "beta": round(beta, 4),
+              "anomalie_4s": round(anomalie, 2), "n_apprentissage": int(len(app))}
+    nom_modele = "m5_anomalie_v0"
+    if x_meteo is not None:
+        gh, gc = float(coef[2]), float(coef[3])
+        point_mod += gh * x_meteo[0] + gc * x_meteo[1]
+        nom_modele = "m5_anomalie_meteo_v1"
+        params |= {"gamma_hdd": round(gh, 4), "gamma_cdd": round(gc, 4),
+                   "ecart_hdd": round(x_meteo[0], 1), "ecart_cdd": round(x_meteo[1], 1),
+                   "jours_meteo_prevus": int(x_meteo[2])}
     q_naif = m5_cible + np.quantile(r_naif, QUANTILES) - np.median(r_naif)
     q_mod = point_mod + np.quantile(r_mod, QUANTILES) - np.median(r_mod)
 
@@ -99,10 +143,9 @@ def prevoir(stock: pd.Series, emise: pd.Timestamp | None = None, table: pd.DataF
         "semaine_cible": cible.date().isoformat(),
         "limite_emission_utc": limite_emission(cible).isoformat(),
         "derniere_observation": derniere.date().isoformat(),
-        "modele": {"nom": "m5_anomalie_v0", "quantiles": _fmt(q_mod),
-                   "parametres": {"alpha": round(alpha, 3), "beta": round(beta, 4),
-                                  "anomalie_4s": round(anomalie, 2), "n_apprentissage": int(len(app))}},
+        "modele": {"nom": nom_modele, "quantiles": _fmt(q_mod), "parametres": params},
         "naif": {"nom": "moyenne_5_ans", "quantiles": _fmt(q_naif)},
+        **({"source_meteo": _meteo.SOURCE} if x_meteo is not None else {}),
     }
 
 

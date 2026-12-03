@@ -13,6 +13,9 @@ from . import VERSION_SCHEMA, hh, stockage
 from .score import dans_intervalle, pinball
 
 CIBLES = {hh.NOM: hh, stockage.NOM: stockage}
+# Skill au-delà duquel on soupçonne une fuite : nettement au-dessus du backtest de chaque modèle
+# (Henry Hub +1 %, stockage avec météo +41 %, voir boucle/README.md).
+SEUIL_TROP_BEAU = {"hh_spot": 0.25, "stockage_l48": 0.60}
 SOURCE = "U.S. Energy Information Administration (EIA), domaine public"
 
 
@@ -101,7 +104,7 @@ def resume(scores: dict[str, pd.DataFrame], maintenant: pd.Timestamp) -> str:
             out.append(f"| {cible} | {len(n)} | {att} | {sk:+.1%} | {cm:.0%} | {cn:.0%} |")
             if len(n) < 30:
                 alertes.append(f"- {cible} : {len(n)} prévisions notées, trop peu pour conclure (viser 30 au moins).")
-            if len(n) >= 10 and sk > 0.25:
+            if len(n) >= 10 and sk > SEUIL_TROP_BEAU.get(cible, 0.25):
                 alertes.append(f"- {cible} : skill de {sk:.0%}, trop beau. Chercher une fuite d'information avant d'y croire.")
             if len(n) >= 20 and not 0.65 <= cm <= 0.92:
                 alertes.append(f"- {cible} : couverture 80 % du modèle à {cm:.0%}, intervalles mal calibrés.")
