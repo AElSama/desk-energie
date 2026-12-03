@@ -29,6 +29,8 @@ jobs:
         run: python -m pytest -q boucle/tests
       - name: Émettre les prévisions dues
         run: python -m boucle prevoir
+      - name: Horodater dans Bitcoin (OpenTimestamps) et compléter les preuves en attente
+        run: python -m boucle horodater
       - name: Noter les prévisions échues
         run: python -m boucle noter
       - name: Publier

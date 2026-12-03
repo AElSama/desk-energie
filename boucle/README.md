@@ -1,9 +1,27 @@
 # Boucle de prévisions publiques
 
 Chaque jour ouvré à 06:15 UTC, GitHub Actions télécharge les données publiques de l'EIA,
-émet les prévisions dues dans `previsions/`, note celles qui sont échues dans `scores/`,
-puis pousse le tout. Une prévision publiée ne se modifie plus : le garde-fou
-(`python -m boucle garde`) refuse toute modification, suppression ou antidatage.
+émet les prévisions dues dans `previsions/`, les ancre dans la blockchain Bitcoin
+(OpenTimestamps), note celles qui sont échues dans `scores/`, puis pousse le tout. Une
+prévision publiée ne se modifie plus : le garde-fou (`python -m boucle garde`) refuse toute
+modification, suppression, antidatage ou prévision sans preuve `.ots`.
+
+## Preuve d'absence de look-ahead : comment la vérifier
+
+Chaque prévision `previsions/<cible>/<fichier>.json` a sa preuve `<fichier>.json.ots`.
+Pour vérifier : télécharger les deux fichiers, les déposer sur https://opentimestamps.org ;
+le site affiche le bloc Bitcoin qui atteste l'existence de la prévision et sa date. Il suffit
+que cette date précède la date cible (et la publication EIA) pour exclure tout look-ahead.
+
+Pourquoi c'est solide : la preuve s'engage sur l'empreinte SHA-256 du fichier (un octet modifié
+et elle tombe), et la date vient d'un bloc Bitcoin, qu'on ne peut pas antidater. Pas besoin de
+faire confiance à GitHub, aux dates de commit (falsifiables) ni à moi. La preuve est « en
+attente » quelques heures après l'émission, puis le run suivant la complète avec le bloc.
+En ligne de commande : `pip install opentimestamps-client && ots verify fichier.json.ots`
+(nécessite un nœud Bitcoin local, sinon passer par le site).
+
+Garde-fous complémentaires : le bot n'émet une prévision de stockage qu'avant le jeudi 14:00 UTC
+du rapport, et une prévision Henry Hub n'utilise que des données datées d'avant son émission.
 
 ## Cibles
 
@@ -44,8 +62,12 @@ analystes : il manque la météo (degrés-jours NOAA, domaine public), c'est la 
   (cache local `boucle/.cache/`, ignoré par git) ; seules les valeurs réalisées utilisées pour
   noter figurent dans `scores/`, pour que chacun puisse vérifier.
 - TTF n'est pas couvert : les prix ICE Endex sont sous licence et ne peuvent pas être republiés.
-- Horodatage : la preuve repose sur les commits du bot GitHub Actions et le garde-fou. Un
-  horodatage tiers (OpenTimestamps) renforcerait la preuve plus tard.
+- Bitcoin atteste l'existence quelques heures après l'émission (temps d'agrégation des
+  calendriers). Les marges sont larges : 7 jours pour le Henry Hub, en général 6 jours pour le
+  stockage (émission le vendredi). Pour une émission de rattrapage le jeudi matin, vérifier que
+  le bloc précède bien 14:30 UTC.
+- Si les calendriers OpenTimestamps sont injoignables, le run échoue et rien n'est publié ce
+  jour-là : on préfère perdre une prévision que publier une prévision non prouvée.
 - Les prévisions Henry Hub hebdomadaires ne se chevauchent pas, donc chaque score compte.
   Moins de 30 prévisions notées : trop tôt pour conclure (le résumé le signale).
 

@@ -1,5 +1,6 @@
 """Usage :
     python -m boucle prevoir   # émet les prévisions dues (n'écrase jamais rien)
+    python -m boucle horodater # ancre les nouvelles prévisions (OpenTimestamps) et complète les preuves
     python -m boucle noter     # recalcule scores/*.csv et scores/README.md
     python -m boucle backtest  # backtest walk-forward (affiché, non publié)
     python -m pytest boucle/tests
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import backtest, eia, hh, stockage
+from . import backtest, eia, hh, horodatage, stockage
 from .garde import verifier
 from .registre import CIBLES, ecrire, lire_toutes, noter, resume
 
@@ -53,6 +54,14 @@ def cmd_prevoir(args) -> int:
     return 0
 
 
+def cmd_horodater(args) -> int:
+    for f in horodatage.horodater_nouvelles(RACINE):
+        print(f"horodatée (en attente du bloc Bitcoin) : {f.relative_to(RACINE)}")
+    for f in horodatage.completer(RACINE):
+        print(f"preuve Bitcoin complète : {f.relative_to(RACINE)}")
+    return 0
+
+
 def cmd_noter(args) -> int:
     now = _maintenant(args)
     (RACINE / "scores").mkdir(exist_ok=True)
@@ -83,11 +92,11 @@ def cmd_garde(args) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="boucle")
-    ap.add_argument("commande", choices=["prevoir", "noter", "backtest", "garde"])
+    ap.add_argument("commande", choices=["prevoir", "horodater", "noter", "backtest", "garde"])
     ap.add_argument("--base", help="commit de référence pour la garde")
     ap.add_argument("--maintenant", help="horodatage UTC forcé (tests uniquement)")
     args = ap.parse_args(argv)
-    return {"prevoir": cmd_prevoir, "noter": cmd_noter, "backtest": cmd_backtest, "garde": cmd_garde}[args.commande](args)
+    return {"prevoir": cmd_prevoir, "horodater": cmd_horodater, "noter": cmd_noter, "backtest": cmd_backtest, "garde": cmd_garde}[args.commande](args)
 
 
 if __name__ == "__main__":

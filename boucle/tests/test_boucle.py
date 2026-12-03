@@ -89,13 +89,13 @@ def test_garde_refuse_modification(tmp_path, serie_stock):
     f = registre.ecrire(tmp_path, stockage.prevoir(serie_stock, now), now, stockage.CODE)
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-qm", "prevision")
-    assert verifier(tmp_path, base) == []
+    assert verifier(tmp_path, base, exiger_ots=False) == []
     base2 = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, capture_output=True, text=True).stdout.strip()
     doc = json.loads(f.read_text())
     doc["modele"]["quantiles"]["0.50"] = 0.0
     f.write_text(json.dumps(doc))
     _git(tmp_path, "commit", "-qam", "triche")
-    assert any("seuls les ajouts" in e for e in verifier(tmp_path, base2))
+    assert any("seuls les ajouts" in e for e in verifier(tmp_path, base2, exiger_ots=False))
 
 
 def test_garde_refuse_antidatage(tmp_path, serie_stock):
@@ -104,4 +104,28 @@ def test_garde_refuse_antidatage(tmp_path, serie_stock):
     doc = json.loads(f.read_text())
     doc["emise_le_utc"] = "2026-12-04T00:00:00+00:00"
     f.write_text(json.dumps(doc))
-    assert any("après la limite" in e for e in verifier(tmp_path, None))
+    assert any("après la limite" in e for e in verifier(tmp_path, None, exiger_ots=False))
+
+
+def test_garde_exige_ots_et_accepte_sa_completion(tmp_path, serie_stock):
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "t@t")
+    _git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "README").write_text("x")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "init")
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, capture_output=True, text=True).stdout.strip()
+    now = pd.Timestamp("2026-11-30T06:00Z")
+    f = registre.ecrire(tmp_path, stockage.prevoir(serie_stock, now), now, stockage.CODE)
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "sans preuve")
+    assert any(".ots" in e for e in verifier(tmp_path, base))
+    ots = f.with_name(f.name + ".ots")
+    ots.write_bytes(b"en attente")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "preuve")
+    assert verifier(tmp_path, base) == []
+    base2 = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, capture_output=True, text=True).stdout.strip()
+    ots.write_bytes(b"complete")
+    _git(tmp_path, "commit", "-qam", "upgrade")
+    assert verifier(tmp_path, base2) == []
