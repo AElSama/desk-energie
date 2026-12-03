@@ -1,0 +1,17 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+# Données brutes : jamais publiques (voir CONVENTIONS.md)
+donnees/brutes/
+*_brut.csv
+*_brut.parquet
+# Python, notebooks
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/
+*.pyc
+.venv/
