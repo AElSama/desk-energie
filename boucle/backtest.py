@@ -1,0 +1,67 @@
+"""Backtest walk-forward : chaque prévision n'utilise que les données antérieures à son émission.
+
+Ce n'est PAS une preuve (on a pu choisir le modèle en regardant le passé). La preuve, ce sont
+les prévisions publiées et horodatées dans previsions/, notées dans scores/.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from . import hh, stockage
+from .score import dans_intervalle, pinball
+
+
+def _q(d: dict) -> dict[float, float]:
+    return {float(k): v for k, v in d["quantiles"].items()}
+
+
+def _resume(lignes: list[dict]) -> dict:
+    df = pd.DataFrame(lignes)
+    return {
+        "n": len(df),
+        "pinball_modele": df["pm"].mean(),
+        "pinball_naif": df["pn"].mean(),
+        "skill_pinball": 1 - df["pm"].mean() / df["pn"].mean(),
+        "mae_modele": df["em"].abs().mean(),
+        "mae_naif": df["en"].abs().mean(),
+        "couverture80_modele": df["cm"].mean(),
+        "couverture80_naif": df["cn"].mean(),
+        "part_semaines_modele_meilleur": (df["pm"] < df["pn"]).mean(),
+    }
+
+
+def backtest_hh(serie: pd.Series, debut="2016-01-01", fin=None, frequence="W-WED") -> dict:
+    fin = fin or (serie.index[-1] - pd.Timedelta(days=12))
+    lignes = []
+    for e in pd.date_range(debut, fin, freq=frequence):
+        p = hh.prevoir(serie, e)
+        r = hh.realise(serie, p)
+        if r is None:
+            continue
+        y = r[0]
+        qm, qn = _q(p["modele"]), _q(p["naif"])
+        lignes.append(dict(pm=pinball(qm, y), pn=pinball(qn, y), em=y - qm[0.5], en=y - qn[0.5],
+                           cm=dans_intervalle(qm, y), cn=dans_intervalle(qn, y)))
+    return _resume(lignes)
+
+
+def backtest_stockage(stock: pd.Series, debut="2016-01-01") -> dict:
+    stock = stock.dropna().sort_index()
+    table = stockage._table(stock)
+    lignes = []
+    for i, L in enumerate(stock.index[:-1]):
+        if L < pd.Timestamp(debut):
+            continue
+        try:
+            p = stockage.prevoir(stock.loc[:L], table=table)
+        except ValueError:
+            continue
+        r = stockage.realise(stock, p)
+        if r is None:
+            continue
+        y = r[0]
+        qm, qn = _q(p["modele"]), _q(p["naif"])
+        lignes.append(dict(pm=pinball(qm, y), pn=pinball(qn, y), em=y - qm[0.5], en=y - qn[0.5],
+                           cm=dans_intervalle(qm, y), cn=dans_intervalle(qn, y)))
+    return _resume(lignes)

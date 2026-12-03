@@ -1,0 +1,94 @@
+"""Usage :
+    python -m boucle prevoir   # émet les prévisions dues (n'écrase jamais rien)
+    python -m boucle noter     # recalcule scores/*.csv et scores/README.md
+    python -m boucle backtest  # backtest walk-forward (affiché, non publié)
+    python -m pytest boucle/tests
+    python -m boucle garde --base <sha>   # vérifie que previsions/ est en ajout seul
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+from . import backtest, eia, hh, stockage
+from .garde import verifier
+from .registre import CIBLES, ecrire, lire_toutes, noter, resume
+
+RACINE = Path(__file__).resolve().parent.parent
+CACHE = RACINE / "boucle" / ".cache"
+JOURS_EMISSION_HH = (3, 4)  # jeudi, vendredi en rattrapage (l'EIA met le spot à jour le mercredi)
+
+
+def _maintenant(args) -> pd.Timestamp:
+    return pd.Timestamp(args.maintenant, tz="UTC") if args.maintenant else pd.Timestamp.now(tz="UTC")
+
+
+def cmd_prevoir(args) -> int:
+    now = _maintenant(args)
+    emises = []
+    # Henry Hub : une prévision par semaine, le jeudi (vendredi si le run du jeudi a raté)
+    deja = [pd.Timestamp(p["emise_le_utc"]) for _, p in lire_toutes(RACINE, hh.NOM)]
+    recente = any((now - d) < pd.Timedelta(days=6) for d in deja)
+    if now.weekday() in JOURS_EMISSION_HH and not recente:
+        p = hh.prevoir(eia.telecharger(hh.CODE, CACHE), now.tz_localize(None))
+        f = ecrire(RACINE, p, now, hh.CODE)
+        if f:
+            emises.append(f)
+    # Stockage : une prévision par semaine cible, dès que la semaine précédente est publiée
+    try:
+        p = stockage.prevoir(eia.telecharger(stockage.CODE, CACHE), now)
+        f = ecrire(RACINE, p, now, stockage.CODE)
+        if f:
+            emises.append(f)
+    except ValueError as e:
+        print(f"stockage : pas de prévision ({e})")
+    for f in emises:
+        print(f"émise : {f.relative_to(RACINE)}")
+    if not emises:
+        print("aucune prévision due")
+    return 0
+
+
+def cmd_noter(args) -> int:
+    now = _maintenant(args)
+    (RACINE / "scores").mkdir(exist_ok=True)
+    tous = {}
+    for nom, mod in CIBLES.items():
+        df = noter(RACINE, nom, eia.telecharger(mod.CODE, CACHE), now)
+        df.to_csv(RACINE / "scores" / f"{nom}.csv", index=False)
+        tous[nom] = df
+    (RACINE / "scores" / "README.md").write_text(resume(tous, now), encoding="utf-8")
+    print((RACINE / "scores" / "README.md").read_text(encoding="utf-8"))
+    return 0
+
+
+def cmd_backtest(args) -> int:
+    print("hh_spot", json.dumps(backtest.backtest_hh(eia.telecharger(hh.CODE, CACHE)), indent=1, default=float))
+    print("stockage_l48", json.dumps(backtest.backtest_stockage(eia.telecharger(stockage.CODE, CACHE)),
+                                     indent=1, default=float))
+    return 0
+
+
+def cmd_garde(args) -> int:
+    erreurs = verifier(RACINE, args.base)
+    for e in erreurs:
+        print(f"ERREUR : {e}")
+    print("garde : OK" if not erreurs else f"garde : {len(erreurs)} erreur(s)")
+    return 1 if erreurs else 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="boucle")
+    ap.add_argument("commande", choices=["prevoir", "noter", "backtest", "garde"])
+    ap.add_argument("--base", help="commit de référence pour la garde")
+    ap.add_argument("--maintenant", help="horodatage UTC forcé (tests uniquement)")
+    args = ap.parse_args(argv)
+    return {"prevoir": cmd_prevoir, "noter": cmd_noter, "backtest": cmd_backtest, "garde": cmd_garde}[args.commande](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
