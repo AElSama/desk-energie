@@ -20,7 +20,7 @@ attente » quelques heures après l'émission, puis le run suivant la complète 
 En ligne de commande : `pip install opentimestamps-client && ots verify fichier.json.ots`
 (nécessite un nœud Bitcoin local, sinon passer par le site).
 
-Garde-fous complémentaires : le bot n'émet une prévision de stockage qu'avant le jeudi 14:00 UTC
+Garde-fous complémentaires : le bot n'émet une prévision de stockage qu'avant 14:00 UTC le jour du rapport (jeudi, mais mercredi ou vendredi les semaines de férié, `calendrier_eia.py`)
 du rapport, et une prévision Henry Hub n'utilise que des données datées d'avant son émission.
 
 ## Cibles
@@ -46,9 +46,10 @@ moment. Le score est la perte quantile moyenne (pinball). Skill = 1 - perte mod�
 des 5 mêmes semaines que le naïf. Degrés-jours NOAA CPC (`meteo.py`, domaine public, sans clé) :
 HDD pondérés par les clients chauffés au gaz, CDD pondérés par la population, ligne CONUS.
 
-Ce que le modèle sait à l'émission (vendredi 06:15 UTC), et rien de plus : les observations jusqu'à
+Ce que le modèle sait à l'émission (premier run à 06:15 UTC après la publication du rapport de la
+semaine précédente, en général le vendredi), et rien de plus : les observations jusqu'à
 E-3 (délai de mise en ligne constaté chez CPC) et les prévisions NOAA émises au plus tard la veille,
-archivées par CPC depuis 2014. La semaine cible (samedi à vendredi) est alors à moitié écoulée :
+archivées par CPC depuis 2014. Un vendredi, la semaine cible (samedi à vendredi) est à moitié écoulée :
 4 jours observés, 3 jours prévus. Le backtest rejoue exactement cette règle (`meteo.connu_a`).
 Si NOAA est injoignable, la boucle publie le v0 et le nom du modèle dans le fichier le dit.
 
@@ -56,7 +57,7 @@ Si NOAA est injoignable, la boucle publie le v0 et le nom du modèle dans le fic
 |---|---|---|---|
 | v0 (sans météo) | +1,2 % | 30,0 Bcf | 78 % |
 | **v1 : observé jusqu'à E-3 + prévisions NOAA** | **+40,6 %** | **18,6 Bcf** | **73 %** |
-| v1 sans prévisions (jours manquants = climatologie) | +26,7 % | 21,7 Bcf | 70 % |
+| v1 sans prévisions (jours manquants = climatologie) | +27,7 % | 21,6 Bcf | 70 % |
 | v1 « oracle » (météo réalisée de toute la semaine) | +42,2 % | 18,2 Bcf | 75 % |
 
 Pourquoi +40 % n'est pas une fuite : le gain vient surtout de ce que la semaine cible est en grande
@@ -68,6 +69,21 @@ climatisation pèse moins et de façon moins linéaire). Limites : intervalles t
 de couverture pour 80 % visés, car les résidus d'apprentissage sont calculés avec la météo observée,
 plus précise que celle dont on dispose à l'émission) et 18,6 Bcf d'erreur, encore loin des 5 à
 7 Bcf du consensus (qui utilise aussi les flux de pipeline, la production et le nucléaire).
+
+Correction du 3 décembre 2026 (calendrier des rapports). Le premier backtest supposait que le
+rapport de stockage sort toujours le jeudi et émettait donc chaque vendredi. Or les semaines de férié
+fédéral le mardi ou le mercredi, l'EIA publie le vendredi à 10:30 (New York) : le backtest prévoyait
+alors à 06:15 UTC avec un stock pas encore publié. C'est une fuite, sur 14 semaines de 2016 à 2026
+(13 rapports publiés le vendredi, un le lundi 29 décembre 2025 : Veterans Day, 4 juillet,
+Juneteenth, Noël, Nouvel An). Les dates de publication suivent maintenant la règle
+publiée par l'EIA, plus deux fermetures décidées au dernier moment (`calendrier_eia.py`), et le
+backtest émet au premier run qui suit la vraie publication (jeudi, vendredi, lundi ou mardi selon
+la semaine). Effet mesuré : skill du v1 de +40,63 % à +40,59 % (-0,04 point, 467 prévisions) ;
+sur les 28 semaines notables dont l'émission change, +52,3 % avant et +51,8 % après. Le v0 ne
+change pas. Le gain de la météo ne venait donc pas de cette fuite, mais elle est corrigée. En
+production, la boucle prend toujours la dernière semaine réellement publiée, donc elle n'était pas
+concernée. Seule la limite d'émission supposait un jeudi : elle suit désormais le même calendrier.
+Aucune prévision déjà publiée n'est modifiée.
 
 Henry Hub : testé, rien gagné. Révision de la prévision NOAA entre la dernière cotation et
 l'émission, appliquée en hiver à la médiane avec un coefficient réestimé chaque semaine : -0,3 %

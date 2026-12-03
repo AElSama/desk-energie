@@ -72,3 +72,30 @@ def test_note_hebdo_ecrite_une_fois_et_affichee(tmp_path, serie_stock):
     assert f.read_text(encoding="utf-8") == texte
     h = vitrine.construire(tmp_path, tmp_path / "_site").read_text(encoding="utf-8")
     assert "Note hebdomadaire" in h and (tmp_path / "_site/notes/hebdo" / f.name).exists()
+
+
+@pytest.mark.parametrize("semaine,attendu", [
+    ("2026-11-27", "2026-12-03 10:30"),  # semaine normale : jeudi
+    ("2026-11-20", "2026-11-25 12:00"),  # Thanksgiving le jeudi : mercredi midi
+    ("2026-11-06", "2026-11-13 10:30"),  # Veterans Day le mercredi : vendredi
+    ("2025-12-19", "2025-12-29 12:00"),  # fermeture fédérale décidée au dernier moment
+])
+def test_calendrier_eia_suit_le_calendrier_publie(semaine, attendu):
+    from boucle import calendrier_eia
+    pub = calendrier_eia.publication(pd.Timestamp(semaine)).tz_convert("America/New_York")
+    assert pub.strftime("%Y-%m-%d %H:%M") == attendu
+
+
+def test_backtest_n_emet_qu_apres_la_vraie_publication():
+    from boucle import backtest, calendrier_eia
+    for L in pd.date_range("2016-01-01", "2026-11-27", freq="W-FRI"):
+        e = backtest.emission_stockage(L)
+        assert calendrier_eia.publication(L) < e < stockage.limite_emission(L + pd.Timedelta(days=7))
+    # Veterans Day 2026 : rapport le vendredi 13 novembre, donc émission le lundi 16
+    assert backtest.emission_stockage(pd.Timestamp("2026-11-06")) == pd.Timestamp("2026-11-16T06:15Z")
+
+
+def test_limite_emission_semaine_de_ferie():
+    # rapport de la semaine du 2026-11-20 le mercredi 25 à midi (Thanksgiving) : limite mercredi 14:00 UTC
+    assert stockage.limite_emission(pd.Timestamp("2026-11-20")) == pd.Timestamp("2026-11-25T14:00Z")
+    assert stockage.limite_emission(pd.Timestamp("2026-11-27")) == pd.Timestamp("2026-12-03T14:00Z")
