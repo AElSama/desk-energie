@@ -87,7 +87,7 @@ Aucune prévision déjà publiée n'est modifiée.
 
 ## Challenger v2 du stockage : en période d'essai (décembre 2026)
 
-`m5_meteo_regions_biais_v2` (`stockage_v2.py`) est publié **à côté** du v1, dans le même fichier et au même
+`m5_meteo_regions_biais_v2b` (`stockage_v2.py`) est publié **à côté** du v1, dans le même fichier et au même
 instant (champ `challenger`), sans le remplacer. Les scores le comparent au v1 sur les mêmes semaines
 (`scores/README.md`, section « Modèles en période d'essai »). Il ne remplacera le v1 qu'après 30 prévisions
 notées au moins, et seulement s'il le bat aussi en temps réel. Mêmes sources que le v1 (stock EIA,
@@ -131,6 +131,23 @@ jour (données sous licence). Testé et non retenu : le gaz brûlé dans les cen
 0,8 Bcf depuis 2021 mais pas de façon significative (t = 1,6) et le backtest utilise des données révisées ;
 les écarts régionaux du rapport EIA de la semaine précédente (0,2 Bcf).
 
+### v2b : des intervalles qui s'élargissent par grand froid au sud (décembre 2026)
+
+Les grosses erreurs ne tombent pas au hasard. Quand le South Central (Texas, Louisiane) a plus de 50
+degrés-jours de chauffage au-dessus de la normale sur la semaine, l'erreur du v2 passe de 12 à 22 Bcf en moyenne
+(17 semaines sur 447) : le froid y gèle aussi les puits, et nos données ne voient pas la production. Le v2b garde
+la même médiane que le v2 mais prédit la taille de l'erreur (résidus hors échantillon, leave-one-out, selon le
+niveau normal de chauffage et le froid anormal au sud), et signale ces semaines (`semaine_a_risque`).
+
+| Labo, 2017 à 2026, n = 447 | Couverture 80 % | Couverture 80 %, semaines froides au sud (n = 64) | Largeur moyenne 10-90 % |
+|---|---|---|---|
+| v2 (résidus de la même saison) | 74 % | 70 % | 35 Bcf |
+| **v2b** | **79 %** | **88 %** | 38 Bcf (55 par froid au sud) |
+
+Perte pinball -1,8 % (t = 2,3), couverture meilleure sur les deux moitiés (72 % → 76 %, 77 % → 81 %).
+Backtest public : skill +60,2 %, couverture 78 %. Le seuil de 50 degrés-jours a été choisi en regardant ces
+données : il sert d'alerte, pas de paramètre du modèle (l'élargissement, lui, est continu).
+
 Henry Hub : testé, rien gagné. Révision de la prévision NOAA entre la dernière cotation et
 l'émission, appliquée en hiver à la médiane avec un coefficient réestimé chaque semaine : -0,3 %
 de skill par rapport au v0 hors échantillon (2017 à 2026, n = 489). Le marché intègre la météo plus
@@ -146,7 +163,7 @@ prévisions horodatées dans `previsions/` prouvent quelque chose.
 | `hh_spot` | 2016 à 2026, hebdo | 568 | +1,4 % | 82 % / 74 % | 0,375 / 0,375 $/MMBtu |
 | `stockage_l48` v0 | 2017 à 2026, hebdo | 466 | +1,3 % | 78 % / 78 % | 30,1 / 30,1 Bcf |
 | `stockage_l48` v1 météo | 2016 à 2026, hebdo | 467 | +40,6 % | 73 % / 78 % | 18,6 / 30,1 Bcf |
-| `stockage_l48` v2 challenger (essai) | 2016 à 2026, hebdo | 462 | +59,4 % | 74 % / 78 % | 12,3 / 29,9 Bcf |
+| `stockage_l48` v2b challenger (essai) | 2016 à 2026, hebdo | 462 | +60,2 % | 78 % / 78 % | 12,3 / 29,9 Bcf |
 
 Lecture honnête : le modèle bat à peine le naïf. Sur le Henry Hub, il calibre mieux le
 risque (82 % de couverture pour 80 % visés, contre 74 % pour le naïf) mais ne prédit pas la

@@ -89,3 +89,20 @@ def test_challenger_note_a_cote_du_modele(tmp_path, serie_stock):
     df2 = registre.noter(tmp_path / "b", stockage.NOM, serie_stock, pd.Timestamp("2026-11-27T06:00Z"))
     assert df2["pinball_challenger"].isna().all()
     assert "période d'essai" not in registre.resume({stockage.NOM: df2}, pd.Timestamp("2026-11-27T06:00Z"))
+
+
+def test_v2_froid_au_sud_elargit_et_signale():
+    conus, reg = _obs()
+    stock = _stock(conus)
+    e = pd.Timestamp("2024-01-19T06:15Z")
+    lim = pd.Timestamp("2024-01-16")
+    info = pd.concat([meteo.connu_a(e, conus, {}),
+                      conus.loc["2024-01-17":"2024-01-19"].assign(source="prevision_x")]).sort_index()
+    info_reg = reg.loc[:"2024-01-19"].copy()
+    normal = stockage_v2.prevoir(stock.loc[:"2024-01-12"], e, info, conus.loc[:lim], info_reg, reg.loc[:lim])
+    info_reg.loc["2024-01-13":"2024-01-19", "hdd_SC"] += 20.0     # +140 degrés-jours sur la semaine au sud
+    froid = stockage_v2.prevoir(stock.loc[:"2024-01-12"], e, info, conus.loc[:lim], info_reg, reg.loc[:lim])
+    largeur = lambda p: p["quantiles"]["0.90"] - p["quantiles"]["0.10"]  # noqa: E731
+    assert not normal["semaine_a_risque"] and froid["semaine_a_risque"]
+    assert froid["parametres"]["froid_anormal_sud_hdd"] > stockage_v2.SEUIL_FROID_SUD
+    assert largeur(froid) >= largeur(normal)

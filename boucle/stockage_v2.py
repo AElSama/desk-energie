@@ -13,7 +13,10 @@ Même cible, même naïf, mêmes sources que le v1 (stock EIA, degrés-jours NOA
 
 Écart à la moyenne 5 ans (y) = a + b1 résidu(L) + b2 moyenne des résidus(L-3..L-1) + météo.
 Résidus obtenus par une première régression y ~ météo sur les mêmes semaines (toutes publiées à l'émission).
-Quantiles : résidus empiriques de la même saison (+/- 6 semaines), comme le v1.
+Intervalles (v2b) : l'erreur double quand le sud (Texas, Louisiane) est anormalement froid, à cause du gel
+des puits. On prédit donc la taille de l'erreur : |résidu hors échantillon (leave-one-out)| ~ niveau normal de
+chauffage + froid anormal au sud. Les résidus divisés par cette taille donnent la forme des quantiles, qu'on
+remet à l'échelle de la semaine cible. La semaine est signalée « à risque » au-delà de SEUIL_FROID_SUD.
 """
 from __future__ import annotations
 
@@ -24,7 +27,9 @@ from . import meteo as _meteo
 from . import meteo_regions as _reg
 from . import stockage as _s
 
-NOM_MODELE = "m5_meteo_regions_biais_v2"
+NOM_MODELE = "m5_meteo_regions_biais_v2b"
+SEUIL_FROID_SUD = 50.0  # degrés-jours de la semaine au-dessus de la normale, South Central : semaine à risque
+ECHELLE_MIN = 2.0
 GROUPES = tuple(_reg.GROUPES)
 COLS_METEO = ("dh", "dc", "dh_x", "dc_x", "dh_x2") + tuple(f"dh_{g}" for g in GROUPES)
 N_MIN = 150
@@ -124,13 +129,24 @@ def prevoir(stock: pd.Series, emise: pd.Timestamp, info: pd.DataFrame, obs: pd.D
         raise ValueError("résidus des semaines précédentes indisponibles")
     point = m5_cible + float(x @ coef)
 
-    s0 = int(cible.isocalendar().week)
-    rs = resid[_s._meme_saison(app2["semaine"].to_numpy(), s0)]
-    q = point + np.quantile(rs, _s.QUANTILES) - np.median(rs)
+    # incertitude : résidus leave-one-out (hors échantillon, exacts en MCO), puis taille de l'erreur
+    h = np.einsum("ij,ij->i", X @ np.linalg.pinv(X.T @ X), X)
+    loo = resid / (1 - h)
+    froid_sud = max(float(xc["dh_SC"]), 0.0)
+    Z = np.column_stack([np.ones(len(app2)), norm.loc[app2.index, "hdd"].to_numpy() / 100,
+                         np.clip(app2["dh_SC"].to_numpy(), 0, None) / 50])
+    g = _mco(Z, np.abs(loo))
+    echelle = np.clip(Z @ g, ECHELLE_MIN, None)
+    echelle_cible = max(float(np.array([1.0, norm.loc[cible, "hdd"] / 100, froid_sud / 50]) @ g), ECHELLE_MIN)
+    u = loo / echelle
+    q = point + echelle_cible * (np.quantile(u, _s.QUANTILES) - np.median(u))
     return {
         "nom": NOM_MODELE,
         "quantiles": _s._fmt(q),
+        "semaine_a_risque": bool(froid_sud > SEUIL_FROID_SUD),
         "parametres": {
+            "froid_anormal_sud_hdd": round(froid_sud, 1),
+            "erreur_attendue_bcf": round(echelle_cible, 1),
             "residu_semaine_precedente": round(float(x[1]), 2),
             "residu_3_semaines_avant": round(float(x[2]), 2),
             "coef_residu_1": round(float(coef[1]), 4), "coef_residu_2": round(float(coef[2]), 4),
