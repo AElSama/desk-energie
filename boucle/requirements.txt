@@ -3,3 +3,6 @@ pandas>=2.2
 xlrd>=2.0.1
 opentimestamps-client>=0.7
 pytest>=8
+openpyxl>=3.1
+# Moteur de valorisation du stockage, figé au commit utilisé par la méthodologie v1 de l'indice
+gas-storage @ git+https://github.com/AElSama/gas-storage-optimal-switching@ada90da62882997e85fcdb3f098e0ee0297be98d

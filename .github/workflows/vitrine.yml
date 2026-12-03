@@ -4,12 +4,13 @@ name: Vitrine publique
 # et à chaque changement de la vitrine sur main. Bibliothèque standard Python uniquement.
 on:
   workflow_run:
-    workflows: ["Boucle de prévisions"]
+    workflows: ["Boucle de prévisions", "Indice de valeur du stockage"]
     types: [completed]
     branches: [main]
   push:
     branches: [main]
-    paths: ["previsions/**", "scores/**", "notes/**", "boucle/note.py", "boucle/vitrine.py", "vitrine/**", ".github/workflows/vitrine.yml"]
+    paths: ["previsions/**", "scores/**", "notes/**", "indice/**", "donnees/derivees/**", "boucle/note.py", "boucle/vitrine.py",
+            "boucle/vitrine_indice.py", "vitrine/**", ".github/workflows/vitrine.yml"]
   workflow_dispatch:
 
 permissions:

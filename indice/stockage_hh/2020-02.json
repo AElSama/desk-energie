@@ -1,0 +1,24 @@
+{
+ "indice": "stockage_hh",
+ "methodologie": "v1",
+ "mode": "reconstitue",
+ "millesime_steo": "2020-02",
+ "date_prevision_steo": null,
+ "date_valorisation": "2020-02-06",
+ "cycle_debut": "2020-03-01",
+ "cycle_fin": "2021-03-01",
+ "intrinseque_usd_mmbtu": 0.4969,
+ "extrinseque_usd_mmbtu": 0.0444,
+ "total_usd_mmbtu": 0.5414,
+ "ic95_usd_mmbtu": 0.0057,
+ "part_extrinseque": 0.0821,
+ "kappa_par_an": 6.8655,
+ "sigma_par_an": 0.3477,
+ "controle_intrinseque_ecart_rel": 9e-05,
+ "calcule_le_utc": "2026-12-03T18:10:43Z",
+ "sources": {
+  "courbe": "U.S. EIA, Short-Term Energy Outlook, 2020-02, série NGHHUUS (domaine public)",
+  "spot": "U.S. EIA, Henry Hub spot quotidien RNGWHHD (domaine public)",
+  "moteur": "boucle/indice_stockage.py ; calage et contrôle : gas_storage (github.com/AElSama/gas-storage-optimal-switching)"
+ }
+}

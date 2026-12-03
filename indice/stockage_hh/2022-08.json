@@ -1,0 +1,24 @@
+{
+ "indice": "stockage_hh",
+ "methodologie": "v1",
+ "mode": "reconstitue",
+ "millesime_steo": "2022-08",
+ "date_prevision_steo": null,
+ "date_valorisation": "2022-08-04",
+ "cycle_debut": "2022-09-01",
+ "cycle_fin": "2023-09-01",
+ "intrinseque_usd_mmbtu": 0.0197,
+ "extrinseque_usd_mmbtu": 0.2535,
+ "total_usd_mmbtu": 0.2732,
+ "ic95_usd_mmbtu": 0.0287,
+ "part_extrinseque": 0.9278,
+ "kappa_par_an": 1.3873,
+ "sigma_par_an": 0.6803,
+ "controle_intrinseque_ecart_rel": -0.03693,
+ "calcule_le_utc": "2026-12-03T18:25:37Z",
+ "sources": {
+  "courbe": "U.S. EIA, Short-Term Energy Outlook, 2022-08, série NGHHUUS (domaine public)",
+  "spot": "U.S. EIA, Henry Hub spot quotidien RNGWHHD (domaine public)",
+  "moteur": "boucle/indice_stockage.py ; calage et contrôle : gas_storage (github.com/AElSama/gas-storage-optimal-switching)"
+ }
+}
