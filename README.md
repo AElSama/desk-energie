@@ -38,7 +38,7 @@ Chaque mois, la valeur d'un contrat de stockage de gaz d'un an aux États-Unis (
 total, en $/MMBtu de capacité), implicite dans la courbe Henry Hub de la prévision à court terme de l'EIA
 (STEO). Série depuis janvier 2011, téléchargeable en CSV :
 [`donnees/derivees/indice_stockage_hh.csv`](donnees/derivees/indice_stockage_hh.csv), un point par
-millésime dans [`indice/stockage_hh/`](indice/stockage_hh), page `stockage.html` sur la vitrine.
+millésime dans [`indice/stockage_hh/`](indice/stockage_hh), page `indice-stockage.html` sur la vitrine.
 
 - Entrées du domaine public uniquement (EIA). Pas de futures NYMEX : leurs prix, et les chiffres qui en
   dérivent, ne peuvent pas être republiés sans licence du CME.

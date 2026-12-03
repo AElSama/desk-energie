@@ -1,4 +1,4 @@
-"""Page publique de l'indice de valeur du stockage (stockage.html), bibliothèque standard uniquement.
+"""Page publique de l'indice de valeur du stockage (indice-stockage.html), bibliothèque standard uniquement.
 
 Lit `donnees/derivees/indice_stockage_hh.csv` (régénéré par `python -m boucle indice`) et les fichiers
 `indice/stockage_hh/*.json` (copiés à côté de la page avec leurs preuves .ots). Aucun prix de bourse.
@@ -135,7 +135,7 @@ Mise à jour le {maintenant:%Y-%m-%d %H:%M} UTC.</footer>
 
 
 def construire(racine: Path, sortie: Path, maintenant: datetime) -> bool:
-    """Écrit stockage.html, le CSV et les fichiers de l'indice dans `sortie`. False s'il n'y a rien."""
+    """Écrit indice-stockage.html, le CSV et les fichiers de l'indice dans `sortie`. False s'il n'y a rien."""
     rows = sorted(lire(racine), key=lambda r: r["millesime_steo"])
     if not rows:
         return False
@@ -152,5 +152,5 @@ def construire(racine: Path, sortie: Path, maintenant: datetime) -> bool:
             preuves[f.stem] = statut_preuve(ots)
         else:
             preuves[f.stem] = "absente"
-    (sortie / "stockage.html").write_text(page(rows, preuves, maintenant), encoding="utf-8")
+    (sortie / "indice-stockage.html").write_text(page(rows, preuves, maintenant), encoding="utf-8")
     return True

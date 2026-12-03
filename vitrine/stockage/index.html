@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Démo stockage de gaz</title>
+<meta name="description" content="Valorisation interactive d'un stockage de gaz : valeur intrinsèque et extrinsèque, politique optimale et deltas par mois, calculées dans le navigateur.">
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grille:#e7e7e7;--base:#c2c2c2;
+--bord:rgba(11,11,11,.1);--s1:#257de0;--s2:#f47230;--neutre:#c9c9c9;--lien:#1b64be}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--page:#0b0b0b;--surface:#191919;
+--ink:#efefef;--ink2:#9c9c9c;--grille:#303030;--base:#474747;--bord:rgba(255,255,255,.1);--s1:#338ced;--s2:#e76624;--neutre:#3a3a3a;--lien:#84b9f3}}
+:root[data-theme="dark"]{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grille:#303030;
+--base:#474747;--bord:rgba(255,255,255,.1);--s1:#338ced;--s2:#e76624;--neutre:#3a3a3a;--lien:#84b9f3}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 8px}h2{margin:40px 0 4px;font-size:1.4rem}h3{margin:0 0 6px;font-size:1rem}
+a{color:var(--lien)}.discret{color:var(--ink2)}.chapo{font-size:1.1rem;max-width:720px}
+.carte,.tuile{background:var(--surface);border:1px solid var(--bord);border-radius:10px}
+.carte{padding:16px;margin:16px 0}
+.reglages{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 28px}
+.reglages label{display:block;font-size:.9rem}
+.reglages .val{float:right;font-variant-numeric:tabular-nums;font-weight:600}
+.reglages small{display:block;color:var(--ink2);font-size:.8rem}
+input[type=range]{width:100%;accent-color:var(--s1)}
+select{font:inherit;padding:2px 6px;background:var(--surface);color:var(--ink);border:1px solid var(--bord);border-radius:6px}
+.tuiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:16px 0 8px}
+.tuile{padding:10px 14px}.tuile span{display:block;color:var(--ink2);font-size:.85rem}.tuile b{font-size:1.45rem;font-variant-numeric:tabular-nums}
+.tuile small{display:block;font-size:.8rem;color:var(--ink2)}
+.etat{font-size:.85rem;color:var(--ink2);min-height:1.3em}
+.grille2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:0 16px}
+@media (max-width:600px){.grille2{grid-template-columns:1fr}}
+svg{width:100%;height:auto;display:block;font-size:12px}
+@media (max-width:600px){svg{font-size:20px}}
+svg .axe{fill:var(--ink2);font-variant-numeric:tabular-nums}.gr{stroke:var(--grille);stroke-width:1}.zero{stroke:var(--base)}
+.legende{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.85rem;color:var(--ink2);margin:4px 0 8px}
+.lg{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.lg.trait{height:3px;vertical-align:3px}
+.bulle{position:fixed;pointer-events:none;background:var(--surface);color:var(--ink);border:1px solid var(--bord);border-radius:8px;
+padding:6px 10px;font-size:.82rem;box-shadow:0 2px 8px rgba(0,0,0,.15);display:none;z-index:5;font-variant-numeric:tabular-nums}
+canvas{width:100%;display:block;border-radius:4px;image-rendering:pixelated}
+table{border-collapse:collapse;width:100%;font-size:.85rem}
+th,td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--grille);font-variant-numeric:tabular-nums;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{color:var(--ink2);font-weight:600}
+.defile{overflow-x:auto}details summary{cursor:pointer;color:var(--ink2);font-size:.9rem;margin-top:8px}
+ul li{margin:4px 0}footer{margin-top:48px;color:var(--ink2);font-size:.85rem;border-top:1px solid var(--grille);padding-top:16px}
+</style></head>
+<body><main>
+<p class="discret"><a href="../">Desk énergie</a> · démo de valorisation</p>
+<h1>Valeur d'un stockage de gaz : intrinsèque, extrinsèque, couverture</h1>
+<p class="chapo">Un stockage vaut d'abord l'écart saisonnier de la courbe à terme (valeur <b>intrinsèque</b>,
+verrouillable dès aujourd'hui), puis l'option de réagir aux mouvements du prix (valeur <b>extrinsèque</b>).
+Les paramètres ci-dessous modifient le marché et l'installation ; la valorisation est recalculée dans le navigateur.</p>
+
+<div class="carte">
+<div class="reglages">
+  <label>Volatilité du spot σ <span class="val" id="v-sigma"></span>
+    <input type="range" id="sigma" min="0" max="2.5" step="0.01" value="0.78">
+    <small>annualisée ; 0,78 = calage robuste sur le spot Henry Hub (EIA, 3 ans)</small></label>
+  <label>Retour à la moyenne κ <span class="val" id="v-kappa"></span>
+    <input type="range" id="kappa" min="0.6931" max="3.6889" step="0.01" value="2.5649">
+    <small id="demivie"></small></label>
+  <label>Écart hiver − été de la courbe <span class="val" id="v-ecart"></span>
+    <input type="range" id="ecart" min="0" max="3" step="0.05" value="1.5">
+    <small>courbe stylisée : niveau 3,00 $/MMBtu, pic en janvier, creux en juillet</small></label>
+  <label>Capacité utile <span class="val" id="v-capa"></span>
+    <input type="range" id="capa" min="1" max="50" step="1" value="10">
+    <small>millions de MMBtu ; la valeur lui est proportionnelle à débits en jours fixés</small></label>
+  <label>Remplissage complet en
+    <select id="inj"><option>30</option><option>60</option><option>90</option><option selected>120</option><option>180</option></select> jours
+    <small>vitesse d'injection maximale</small></label>
+  <label>Vidange complète en
+    <select id="sout"><option>10</option><option>15</option><option>20</option><option>30</option><option>45</option><option selected>60</option><option>90</option><option>120</option></select> jours
+    <small>vitesse de soutirage maximale</small></label>
+</div>
+</div>
+
+<div class="tuiles">
+  <div class="tuile"><span>Intrinsèque</span><b id="t-intr">–</b><small id="t-intr2"></small></div>
+  <div class="tuile"><span>Extrinsèque</span><b id="t-ext">–</b><small id="t-ext2"></small></div>
+  <div class="tuile"><span>Valeur totale</span><b id="t-tot">–</b><small id="t-tot2"></small></div>
+</div>
+<p class="etat" id="etat"></p>
+
+<div class="grille2">
+<div class="carte">
+  <h3>Courbe à terme stylisée</h3>
+  <p class="discret" style="font-size:.85rem;margin:0">$/MMBtu par mois de livraison. Saison de stockage grisée.</p>
+  <div id="g-courbe"></div>
+</div>
+<div class="carte">
+  <h3>Niveau du stock</h3>
+  <div class="legende"><span><i class="lg trait" style="background:var(--ink)"></i>Plan intrinsèque</span>
+    <span><i class="lg trait" style="background:var(--s1)"></i>Espérance, gestion optimale</span>
+    <span><i class="lg" style="background:var(--s1);opacity:.25"></i>10 %–90 % des scénarios</span></div>
+  <div id="g-stock"></div>
+</div>
+</div>
+
+<div class="carte">
+  <h3>Deltas par contrat mensuel</h3>
+  <p class="discret" style="font-size:.85rem;margin:0 0 4px">Variation de la valeur pour +1 $/MMBtu sur le contrat du mois, en MMBtu.
+  Négatif : mois d'injection (à acheter à terme) ; positif : mois de soutirage (à vendre à terme).</p>
+  <div class="legende"><span><i class="lg" style="background:var(--ink2)"></i>Intrinsèque (exact)</span>
+    <span><i class="lg" style="background:var(--s1)"></i>Total (avec optionalité)</span></div>
+  <div id="g-deltas"></div>
+  <details><summary>Tableau des deltas et volumes</summary><div class="defile" id="t-deltas"></div></details>
+</div>
+
+<div class="carte">
+  <h3>Politique optimale : <span id="titre-carte"></span></h3>
+  <p class="discret" style="font-size:.85rem;margin:0 0 4px">Décision du jour en fonction du prix spot (vertical) et du stock (horizontal).
+  Le trait marque le forward du mois.</p>
+  <label style="font-size:.9rem">Date <input type="range" id="jour" min="0" max="365" step="1" value="200" style="width:60%;vertical-align:middle"></label>
+  <div class="legende"><span><i class="lg" style="background:var(--s1)"></i>Injecter</span>
+    <span><i class="lg" style="background:var(--neutre)"></i>Stocker (attendre)</span>
+    <span><i class="lg" style="background:var(--s2)"></i>Soutirer</span></div>
+  <div style="display:grid;grid-template-columns:48px 1fr;gap:4px">
+    <div id="axe-prix" style="position:relative;font-size:12px;color:var(--ink2)"></div>
+    <canvas id="carte" width="300" height="160" aria-label="Carte de décision"></canvas>
+    <div></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink2)"><span>stock vide</span><span>50 %</span><span>plein</span></div>
+  </div>
+</div>
+
+<section>
+<h2>Méthode</h2>
+<ul>
+<li><b>Prix</b> : un facteur d'Ornstein-Uhlenbeck sur le log du spot, centré sur la courbe à terme
+(S<sub>t</sub> = F(0,t)·e<sup>Y<sub>t</sub> − ν<sub>t</sub></sup>, E[S<sub>t</sub>] = F(0,t)). Pas journalier.</li>
+<li><b>Calcul</b> : programmation dynamique sur un treillis (facteur de prix discrétisé × stock aligné sur les
+volumes journaliers). Valeur intrinsèque : même programme sur la courbe déterministe, exact.
+Deltas : théorème de l'enveloppe (volume net actualisé du mois, pondéré par S/F).</li>
+<li><b>Contrôle</b> : le moteur est comparé au package de recherche
+<a href="https://github.com/AElSama/gas-storage-optimal-switching">gas_storage</a> (LSMC découplé, mémoire de DU,
+Sorbonne Université – École polytechnique) sur six cas. Intrinsèque identique à 10<sup>−6</sup> près ; valeur totale
+0,4 % à 2,1 % au-dessus du LSMC, qui est une borne basse. Détail :
+<a href="https://github.com/AElSama/desk-energie/blob/main/vitrine/stockage/validation.md">validation.md</a>.</li>
+</ul>
+<h2>Hypothèses et limites</h2>
+<ul>
+<li>Courbe <b>stylisée</b> (sinusoïde), pas une courbe de marché : aucun prix de bourse n'est utilisé ni affiché.</li>
+<li>Année de stockage avril → mars, valorisée au 1<sup>er</sup> décembre, départ et arrivée à stock vide,
+coûts variables 0,02 $/MMBtu, fuel 1 %, taux 4 %. Pas de ratchets, de marge bid/ask ni de financement du stock.</li>
+<li>Un seul facteur : la volatilité des contrats lointains est sous-représentée, et les pics d'hiver
+(sauts) sont exclus de σ. L'extrinsèque est donc une valeur de modèle, à lire avec les paramètres affichés.</li>
+<li>La valeur extrinsèque suppose une gestion dynamique (re-couverture à chaque mouvement de prix), non sa
+capture sans coût.</li>
+</ul>
+</section>
+<footer>
+Démonstration pédagogique d'une méthode de valorisation. Ne constitue pas un conseil en investissement ni une recommandation d'achat ou de vente.
+Code source : <a href="https://github.com/AElSama/desk-energie/tree/main/vitrine/stockage">vitrine/stockage</a>.
+</footer>
+</main>
+<div class="bulle" id="bulle"></div>
+<script src="moteur.js"></script>
+<script src="demo.js"></script>
+</body></html>
