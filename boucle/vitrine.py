@@ -561,6 +561,7 @@ avec le bloc Bitcoin lors de l'exécution automatique suivante (quelques heures)
 <li><b>Stockage US</b> : moyenne 5 ans corrigée de l'anomalie des 4 dernières semaines et, depuis décembre 2026, de l'écart des degrés-jours de la semaine cible (NOAA CPC, pondérés gaz pour le chauffage, population pour la climatisation) à ceux des 5 mêmes semaines passées. Seules les observations et prévisions météo publiées avant l'émission sont utilisées.</li>
 <li><b>Score</b> : perte quantile moyenne sur 7 quantiles (5 % à 95 %), skill = 1 − perte modèle / perte naïf. Couverture 80 % : part des réalisations tombées dans l'intervalle 10 %–90 %, à comparer à 80 %.</li>
 <li><b>Limites</b> : en backtest, le modèle Henry Hub ne devance que marginalement la référence naïve (+1,4 %) ; le modèle de stockage avec météo la devance nettement (+41 %, erreur absolue moyenne de 19 Bcf contre 30, couverture 80 % de 73 %, donc intervalles un peu étroits), mais reste loin des 5 à 7 Bcf d'erreur du consensus des analystes. Ce résultat n'a pas valeur de preuve, les modèles ayant été choisis avec connaissance du passé. Seules les prévisions horodatées ci-dessus font foi, et aucune conclusion n'est tirée en deçà de {SEUIL_CONCLURE} prévisions notées par cible.</li>
+<li><b>Références</b> : <a href="https://github.com/AElSama/desk-energie/blob/main/REFERENCES.md" rel="noopener">bibliographie du desk</a>.</li>
 </ul>
 </section>
 <footer>

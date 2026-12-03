@@ -47,6 +47,7 @@ demande un plan payant ; le dépôt est fait pour être public.
    vente, positions éventuelles déclarées.
 
 Le détail (dates, unités, noms de fichiers, produits) est dans [`CONVENTIONS.md`](CONVENTIONS.md).
+Les lectures de référence du desk sont dans [`REFERENCES.md`](REFERENCES.md).
 
 ## Structure
 
