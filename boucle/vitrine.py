@@ -33,7 +33,7 @@ CIBLES = {
         "unite": "$/MMBtu",
         "fmt": "{:.2f}",
         "quoi": "Prix spot du gaz Henry Hub (EIA, série RNGWHHD) sept jours après l'émission. "
-                "Émise chaque jeudi.",
+                "Émission chaque jeudi.",
         "naif": "marche aléatoire avec la volatilité historique sur 3 ans",
     },
     "stockage_l48": {
@@ -250,9 +250,9 @@ def tuiles(cible: str, s: dict) -> str:
     alerte = ""
     if s["notees"] < SEUIL_CONCLURE:
         alerte = (f'<p class="note">{s["notees"]} prévision(s) notée(s) sur {SEUIL_CONCLURE} minimum : '
-                  f'trop tôt pour conclure, les chiffres sont affichés tels quels.</p>')
+                  f'échantillon insuffisant pour conclure, résultats affichés à titre indicatif.</p>')
     if s["notees"] >= 10 and s["skill"] is not None and s["skill"] > 0.25:
-        alerte += '<p class="note alerte">Skill supérieur à 25 % : trop beau, à vérifier avant d\'y croire.</p>'
+        alerte += '<p class="note alerte">Skill supérieur à 25 % : résultat inhabituel, sous vérification.</p>'
     t = [("Émises", str(s["total"])), ("Notées", str(s["notees"])), ("En attente", str(s["en_attente"])),
          ("Skill vs naïf", _pct(s["skill"], True)),
          ("Couverture 80 %", f'{_pct(s["couv_modele"])} <small>naïf {_pct(s["couv_naif"])}</small>')]
@@ -381,42 +381,43 @@ def page(donnees: dict[str, list[Prevision]], maintenant: datetime) -> str:
 <style>{CSS}</style></head>
 <body><main>
 <p class="discret">Desk énergie · prévisions publiques</p>
-<h1>Des prévisions publiées avant les faits, notées sans retouche</h1>
-<p class="chapo">Chaque semaine, un robot publie des prévisions sur le gaz américain avec leur incertitude,
-les ancre dans la blockchain Bitcoin, puis les note contre la réalité et contre un modèle naïf.
-Les bonnes comme les mauvaises restent affichées.</p>
+<h1>Prévisions publiques horodatées et notées</h1>
+<p class="chapo">Prévisions probabilistes sur le gaz naturel américain (prix spot Henry Hub, variation hebdomadaire
+des stocks), émises automatiquement, horodatées dans la blockchain Bitcoin avant la date cible, puis évaluées
+contre les valeurs publiées par l'EIA et contre une référence naïve. L'ensemble des prévisions est conservé,
+quel que soit le résultat.</p>
 <div class="preuves">
-  <div><b>Datées avant les faits</b>Chaque prévision a une preuve OpenTimestamps : un bloc Bitcoin atteste qu'elle existait avant sa date cible. {n_btc} sur {len(toutes)} ancrées à ce jour.</div>
-  <div><b>Jamais modifiées</b>Une prévision publiée ne se réécrit pas : un octet changé et la preuve tombe. La CI refuse toute modification.</div>
-  <div><b>Notées contre un naïf</b>Score par perte quantile (pinball). Le modèle doit battre une référence simple, sinon il ne sert à rien.</div>
+  <div><b>Datées avant les faits</b>Chaque prévision dispose d'une preuve OpenTimestamps : un bloc Bitcoin atteste son existence avant la date cible. {n_btc} sur {len(toutes)} ancrées à ce jour.</div>
+  <div><b>Jamais modifiées</b>Une prévision publiée n'est jamais modifiée : toute altération, même d'un octet, invalide la preuve. L'intégration continue rejette toute modification.</div>
+  <div><b>Notées contre un naïf</b>Évaluation par perte quantile (pinball) contre une référence simple, émise au même instant. Un modèle n'a de valeur que s'il fait mieux que cette référence.</div>
 </div>
 <p class="discret">Mise à jour le {maintenant:%Y-%m-%d %H:%M} UTC · dernière prévision émise : {derniere_txt}.
-<a href="#verifier">Vérifier une prévision soi-même</a></p>
+<a href="#verifier">Procédure de vérification</a></p>
 {sections}
 <section id="verifier">
-<h2>Vérifier une prévision soi-même</h2>
-<p>Pas besoin de me faire confiance, ni à GitHub. Pour n'importe quelle ligne des tableaux :</p>
+<h2>Procédure de vérification</h2>
+<p>La vérification ne repose ni sur l'auteur ni sur GitHub. Pour toute ligne des tableaux :</p>
 <ol>
-<li>Télécharge le fichier <b>.json</b> (la prévision) et le fichier <b>.ots</b> (sa preuve).</li>
-<li>Va sur <a href="https://opentimestamps.org" rel="noopener">opentimestamps.org</a>, onglet « Stamp &amp; Verify », et dépose les deux fichiers.</li>
-<li>Le site affiche le bloc Bitcoin et sa date. Elle doit précéder la date cible de la prévision : c'est la preuve qu'elle n'a pas été écrite après coup.</li>
-<li>Option : compare l'empreinte SHA-256 du .json (<code>sha256sum fichier.json</code>) à celle du tableau. En ligne de commande, <code>pip install opentimestamps-client</code> puis <code>ots verify fichier.json.ots</code> (avec un nœud Bitcoin local).</li>
+<li>Télécharger le fichier <b>.json</b> (la prévision) et le fichier <b>.ots</b> (sa preuve).</li>
+<li>Sur <a href="https://opentimestamps.org" rel="noopener">opentimestamps.org</a>, onglet « Stamp &amp; Verify », déposer les deux fichiers.</li>
+<li>Le site indique le bloc Bitcoin et sa date. Une date antérieure à la date cible établit que la prévision n'a pas été rédigée a posteriori.</li>
+<li>Facultatif : comparer l'empreinte SHA-256 du .json (<code>sha256sum fichier.json</code>) à celle du tableau. En ligne de commande : <code>pip install opentimestamps-client</code> puis <code>ots verify fichier.json.ots</code> (nœud Bitcoin local requis).</li>
 </ol>
-<p class="discret">« En attente du bloc » : la preuve a été déposée auprès des calendriers OpenTimestamps et sera
-complétée avec le bloc Bitcoin au passage suivant du robot (quelques heures). Elle est déjà vérifiable par le site.</p>
+<p class="discret">« En attente du bloc » : la preuve est déposée auprès des calendriers OpenTimestamps et sera complétée
+avec le bloc Bitcoin lors de l'exécution automatique suivante (quelques heures). Elle est déjà vérifiable sur le site.</p>
 </section>
 <section id="methode">
-<h2>Méthode, en bref</h2>
+<h2>Méthodologie</h2>
 <ul>
-<li><b>Henry Hub</b> : médiane égale au dernier prix (aucune prétention sur la direction), incertitude par volatilité EWMA. Le pari est de mieux calibrer le risque que le naïf.</li>
-<li><b>Stockage US</b> : moyenne 5 ans corrigée de l'anomalie des 4 dernières semaines (les écarts météo persistent).</li>
+<li><b>Henry Hub</b> : médiane égale au dernier prix (aucune hypothèse directionnelle), incertitude estimée par volatilité EWMA. L'objectif est une meilleure calibration du risque que la référence naïve.</li>
+<li><b>Stockage US</b> : moyenne 5 ans corrigée de l'anomalie des 4 dernières semaines (persistance des écarts liés à la météo).</li>
 <li><b>Score</b> : perte quantile moyenne sur 7 quantiles (5 % à 95 %), skill = 1 − perte modèle / perte naïf. Couverture 80 % : part des réalisations tombées dans l'intervalle 10 %–90 %, à comparer à 80 %.</li>
-<li><b>Lecture honnête</b> : en backtest (choisi en connaissant le passé, donc pas une preuve), les modèles battent à peine le naïf (+1,4 % et +1,3 %). Seules les prévisions horodatées ci-dessus comptent, et il en faut au moins {SEUIL_CONCLURE} par cible avant de conclure.</li>
+<li><b>Limites</b> : en backtest, les modèles ne devancent que marginalement la référence naïve (+1,4 % et +1,3 %). Ce résultat n'a pas valeur de preuve, les modèles ayant été choisis avec connaissance du passé. Seules les prévisions horodatées ci-dessus font foi, et aucune conclusion n'est tirée en deçà de {SEUIL_CONCLURE} prévisions notées par cible.</li>
 </ul>
 </section>
 <footer>
 Données réalisées : U.S. Energy Information Administration (EIA), domaine public. Aucun prix de bourse sous licence n'est publié ici.
-Analyse statistique, pas un conseil en investissement : aucune recommandation d'achat ou de vente.
+Analyse statistique, ne constituant pas un conseil en investissement ni une recommandation d'achat ou de vente.
 Page générée automatiquement par GitHub Actions à partir des fichiers publiés.
 </footer>
 </main></body></html>
