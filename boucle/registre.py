@@ -81,10 +81,21 @@ def noter(racine: Path, cible: str, serie: pd.Series, maintenant: pd.Timestamp) 
         lignes.append({**base, "statut": "notee", "date_observation": date_obs, "realise": y,
                        "mediane_modele": qm[0.5], "mediane_naif": qn[0.5],
                        "pinball_modele": round(pinball(qm, y), 5), "pinball_naif": round(pinball(qn, y), 5),
-                       "dans_80_modele": dans_intervalle(qm, y), "dans_80_naif": dans_intervalle(qn, y)})
+                       "dans_80_modele": dans_intervalle(qm, y), "dans_80_naif": dans_intervalle(qn, y),
+                       **_challenger(p, y)})
     cols = ["fichier", "emise_le_utc", "cible", "statut", "date_observation", "realise",
-            "mediane_modele", "mediane_naif", "pinball_modele", "pinball_naif", "dans_80_modele", "dans_80_naif"]
+            "mediane_modele", "mediane_naif", "pinball_modele", "pinball_naif", "dans_80_modele", "dans_80_naif",
+            "modele_challenger", "mediane_challenger", "pinball_challenger", "dans_80_challenger"]
     return pd.DataFrame(lignes, columns=cols)
+
+
+def _challenger(p: dict, y: float) -> dict:
+    """Score du challenger publié à côté du modèle (période d'essai), s'il y en a un."""
+    if "challenger" not in p:
+        return {}
+    qc = _q(p["challenger"])
+    return {"modele_challenger": p["challenger"]["nom"], "mediane_challenger": qc[0.5],
+            "pinball_challenger": round(pinball(qc, y), 5), "dans_80_challenger": dans_intervalle(qc, y)}
 
 
 def resume(scores: dict[str, pd.DataFrame], maintenant: pd.Timestamp) -> str:
@@ -94,7 +105,7 @@ def resume(scores: dict[str, pd.DataFrame], maintenant: pd.Timestamp) -> str:
            "(perte quantile moyenne, plus petit = mieux). Skill > 0 : le modèle bat le naïf.", "",
            "| Cible | Notées | En attente | Skill (pinball) | Couverture 80 % modèle | Couverture 80 % naïf |",
            "|---|---|---|---|---|---|"]
-    alertes = []
+    alertes, essais = [], []
     for cible, df in scores.items():
         n = df[df["statut"] == "notee"]
         att = int((df["statut"] == "en_attente").sum())
@@ -110,6 +121,18 @@ def resume(scores: dict[str, pd.DataFrame], maintenant: pd.Timestamp) -> str:
                 alertes.append(f"- {cible} : couverture 80 % du modèle à {cm:.0%}, intervalles mal calibrés.")
         else:
             out.append(f"| {cible} | 0 | {att} | n/d | n/d | n/d |")
+        c = n[n["pinball_challenger"].notna()] if len(n) else n
+        if len(c):
+            sk_c = 1 - c["pinball_challenger"].astype(float).mean() / c["pinball_naif"].mean()
+            sk_m = 1 - c["pinball_modele"].mean() / c["pinball_naif"].mean()
+            essais.append(f"| {cible} | {c['modele_challenger'].iloc[-1]} | {len(c)} | {sk_c:+.1%} | {sk_m:+.1%} | "
+                          f"{c['dans_80_challenger'].astype(bool).mean():.0%} |")
+    if essais:
+        out += ["", "## Modèles en période d'essai", "",
+                "Publiés dans les mêmes fichiers que le modèle, au même instant, sans le remplacer. Comparés sur les",
+                "mêmes semaines. Un challenger ne remplace le modèle qu'après 30 prévisions notées au moins.", "",
+                "| Cible | Challenger | Notées | Skill challenger | Skill modèle (mêmes semaines) | Couverture 80 % challenger |",
+                "|---|---|---|---|---|---|", *essais]
     if alertes:
         out += ["", "## Alertes", "", *alertes]
     out += ["", f"Source des réalisations : {SOURCE}.", ""]

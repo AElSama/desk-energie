@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import backtest, eia, hh, horodatage, indice_stockage, meteo, note, stockage
+from . import backtest, eia, hh, horodatage, indice_stockage, meteo, meteo_regions, note, stockage, stockage_v2
 from .garde import verifier
 from .registre import CIBLES, ecrire, lire_toutes, noter, resume
 
@@ -45,7 +45,11 @@ def cmd_prevoir(args) -> int:
             emises.append(f)
     # Stockage : une prévision par semaine cible, dès que la semaine précédente est publiée
     try:
-        p = stockage.prevoir(eia.telecharger(stockage.CODE, CACHE), now, meteo=_meteo_connue(now))
+        stock = eia.telecharger(stockage.CODE, CACHE)
+        p = stockage.prevoir(stock, now, meteo=_meteo_connue(now))
+        ch = _challenger(stock, now)
+        if ch is not None:
+            p["challenger"] = ch
         f = ecrire(RACINE, p, now, stockage.CODE)
         if f:
             emises.append(f)
@@ -69,6 +73,21 @@ def _meteo_connue(now: pd.Timestamp):
         return info, meteo.hebdo_observe(obs.loc[:lim])
     except Exception as e:  # noqa: BLE001
         print(f"météo NOAA indisponible ({e}) : modèle de stockage sans météo")
+        return None
+
+
+def _challenger(stock: pd.Series, now: pd.Timestamp) -> dict | None:
+    """Challenger v2 du stockage (période d'essai), publié à côté du modèle sans le remplacer. Mêmes
+    sources NOAA que le v1 ; en cas d'échec, la prévision part sans challenger."""
+    try:
+        cache = CACHE / "cpc"
+        obs = meteo.observes(2009, now.year, cache)
+        obs_reg = meteo_regions.observes(2009, now.year, cache)
+        info = meteo.connu_a(now, obs, meteo.previsions_utiles(now, cache))
+        info_reg = meteo.connu_a(now, obs_reg, meteo_regions.previsions_utiles(now, cache))
+        return stockage_v2.prevoir(stock, now, info, obs, info_reg, obs_reg)
+    except Exception as e:  # noqa: BLE001
+        print(f"challenger v2 du stockage indisponible ({e}) : prévision publiée sans lui")
         return None
 
 
@@ -106,6 +125,9 @@ def cmd_backtest(args) -> int:
     obs = meteo.observes(2009, pd.Timestamp.now().year, CACHE / "cpc")
     print("stockage_l48 v1 météo", json.dumps(backtest.backtest_stockage(stock, obs=obs, cache=CACHE / "cpc"),
                                               indent=1, default=float))
+    obs_reg = meteo_regions.observes(2009, pd.Timestamp.now().year, CACHE / "cpc")
+    print("stockage_l48 v1 contre challenger v2 (mêmes semaines)",
+          json.dumps(backtest.backtest_stockage_v2(stock, obs, obs_reg, cache=CACHE / "cpc"), indent=1, default=float))
     return 0
 
 
