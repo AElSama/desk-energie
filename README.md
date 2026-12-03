@@ -32,6 +32,35 @@ Une page web, régénérée par GitHub Actions après chaque run de la boucle
 Mise en ligne : *Settings > Pages > Source : GitHub Actions*. Sur un dépôt privé, GitHub Pages
 demande un plan payant ; le dépôt est fait pour être public.
 
+## Indice de valeur du stockage gaz US
+
+Chaque mois, la valeur d'un contrat de stockage de gaz d'un an aux États-Unis (intrinsèque, extrinsèque,
+total, en $/MMBtu de capacité), implicite dans la courbe Henry Hub de la prévision à court terme de l'EIA
+(STEO). Série depuis janvier 2011, téléchargeable en CSV :
+[`donnees/derivees/indice_stockage_hh.csv`](donnees/derivees/indice_stockage_hh.csv), un point par
+millésime dans [`indice/stockage_hh/`](indice/stockage_hh), page `stockage.html` sur la vitrine.
+
+- Entrées du domaine public uniquement (EIA). Pas de futures NYMEX : leurs prix, et les chiffres qui en
+  dérivent, ne peuvent pas être republiés sans licence du CME.
+- Méthodologie figée et versionnée : [`indice/stockage_hh/methodologie.md`](indice/stockage_hh/methodologie.md).
+  Validation contre des cas à solution connue : [`indice/stockage_hh/validation.md`](indice/stockage_hh/validation.md).
+- Chaque jour ouvré, [`.github/workflows/indice-stockage.yml`](.github/workflows/indice-stockage.yml) regarde si
+  l'EIA a sorti un nouveau millésime ; si oui, il calcule le point, l'horodate dans Bitcoin et le publie.
+- `python -m boucle indice` (millésime courant), `python -m boucle indice --reconstituer 2011-01:2026-11`
+  (historique depuis les archives EIA).
+
+## Citer
+
+Le fichier [`CITATION.cff`](CITATION.cff) donne le bouton « Cite this repository » de GitHub. Pour un DOI
+gratuit et permanent (Zenodo, géré par le CERN) :
+
+1. Se connecter sur [zenodo.org](https://zenodo.org) avec son compte GitHub.
+2. *Profil > GitHub*, activer l'interrupteur en face de `AElSama/desk-energie`.
+3. Sur GitHub, publier une release (*Releases > Draft a new release*, tag `v1.0.0`). Zenodo archive le dépôt
+   et attribue un DOI en quelques minutes. Chaque release suivante reçoit son propre DOI, plus un DOI
+   « toutes versions » qui pointe toujours vers la dernière.
+4. Ajouter ce DOI dans `CITATION.cff` (champ `doi:`) et le badge Zenodo en haut de ce README.
+
 ## Les règles du desk
 
 1. **Le code produit les chiffres, l'IA écrit, vérifie et résume, l'humain décide.** Aucune IA ne passe d'ordre.

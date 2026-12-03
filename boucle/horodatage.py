@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 ATTESTATION_BITCOIN = "BitcoinBlockHeaderAttestation"
+DOSSIERS = ("previsions", "indice")  # tout fichier publié en ajout seul y reçoit sa preuve
 
 
 def _ots(*args: str) -> subprocess.CompletedProcess:
@@ -22,7 +23,7 @@ def _ots(*args: str) -> subprocess.CompletedProcess:
 
 
 def a_horodater(racine: Path) -> list[Path]:
-    return [f for f in sorted((Path(racine) / "previsions").rglob("*.json"))
+    return [f for d in DOSSIERS for f in sorted((Path(racine) / d).rglob("*.json"))
             if not f.with_name(f.name + ".ots").exists()]
 
 
@@ -43,7 +44,7 @@ def est_complet(ots: Path) -> bool:
 
 def completer(racine: Path) -> list[Path]:
     completes = []
-    for ots in sorted((Path(racine) / "previsions").rglob("*.ots")):
+    for ots in [o for d in DOSSIERS for o in sorted((Path(racine) / d).rglob("*.ots"))]:
         if est_complet(ots):
             continue
         _ots("upgrade", str(ots))  # code retour non nul tant que le bloc n'est pas miné : normal

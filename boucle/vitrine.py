@@ -591,7 +591,14 @@ def construire(racine: Path, sortie: Path, maintenant: datetime | None = None) -
     d_notes = racine / _note.DOSSIER
     if d_notes.exists():
         shutil.copytree(d_notes, sortie / _note.DOSSIER)
-    (sortie / "index.html").write_text(page(donnees, maintenant, racine), encoding="utf-8")
+    from . import vitrine_indice  # page de l'indice de valeur du stockage, si la série existe
+    indice = vitrine_indice.construire(racine, sortie, maintenant)
+    html_index = page(donnees, maintenant, racine)
+    if indice:
+        html_index = html_index.replace('<a href="#verifier">Procédure de vérification</a></p>',
+                                        '<a href="#verifier">Procédure de vérification</a> · '
+                                        '<a href="stockage.html">Indice de valeur du stockage</a></p>', 1)
+    (sortie / "index.html").write_text(html_index, encoding="utf-8")
     (sortie / ".nojekyll").write_text("", encoding="utf-8")
     return sortie / "index.html"
 

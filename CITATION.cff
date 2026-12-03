@@ -1,0 +1,25 @@
+# Métadonnées de citation (format Citation File Format 1.2.0). GitHub affiche « Cite this repository »
+# à partir de ce fichier, et Zenodo les reprend pour le DOI. Le champ doi est à ajouter après le premier
+# archivage Zenodo (voir README, section « Citer »).
+cff-version: 1.2.0
+message: "Si vous utilisez ces données ou ce code, merci de les citer comme suit."
+title: "Desk énergie : prévisions publiques horodatées et indice de valeur du stockage gaz US"
+type: software
+authors:
+  - family-names: "El Samalouty"
+    given-names: "Abderrahman"
+repository-code: "https://github.com/AElSama/desk-energie"
+url: "https://aelsama.github.io/desk-energie/"
+abstract: >-
+  Prévisions probabilistes du gaz naturel américain (spot Henry Hub, variation hebdomadaire des stocks),
+  horodatées dans Bitcoin (OpenTimestamps) avant les faits et notées contre un modèle naïf ; indice mensuel
+  de la valeur intrinsèque et extrinsèque d'un stockage de gaz type, implicite dans la courbe Henry Hub de
+  la Short-Term Energy Outlook de l'EIA, depuis 2011. Données d'entrée du domaine public (EIA, NOAA).
+keywords:
+  - natural gas
+  - gas storage valuation
+  - Henry Hub
+  - intrinsic and extrinsic value
+  - probabilistic forecasting
+  - OpenTimestamps
+date-released: "2026-12-03"
