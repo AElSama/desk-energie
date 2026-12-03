@@ -2,6 +2,7 @@
     python -m boucle prevoir   # émet les prévisions dues (n'écrase jamais rien)
     python -m boucle horodater # ancre les nouvelles prévisions (OpenTimestamps) et complète les preuves
     python -m boucle noter     # recalcule scores/*.csv et scores/README.md
+    python -m boucle note      # note publique hebdo dans notes/hebdo/ (vendredi, lundi en rattrapage)
     python -m boucle backtest  # backtest walk-forward (affiché, non publié)
     python -m pytest boucle/tests
     python -m boucle garde --base <sha>   # vérifie que previsions/ est en ajout seul
@@ -16,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import backtest, eia, hh, horodatage, stockage
+from . import backtest, eia, hh, horodatage, meteo, note, stockage
 from .garde import verifier
 from .registre import CIBLES, ecrire, lire_toutes, noter, resume
 
@@ -42,7 +43,7 @@ def cmd_prevoir(args) -> int:
             emises.append(f)
     # Stockage : une prévision par semaine cible, dès que la semaine précédente est publiée
     try:
-        p = stockage.prevoir(eia.telecharger(stockage.CODE, CACHE), now)
+        p = stockage.prevoir(eia.telecharger(stockage.CODE, CACHE), now, meteo=_meteo_connue(now))
         f = ecrire(RACINE, p, now, stockage.CODE)
         if f:
             emises.append(f)
@@ -52,6 +53,26 @@ def cmd_prevoir(args) -> int:
         print(f"émise : {f.relative_to(RACINE)}")
     if not emises:
         print("aucune prévision due")
+    return 0
+
+
+def _meteo_connue(now: pd.Timestamp):
+    """Degrés-jours NOAA connus à l'émission. En cas d'échec réseau : None, donc modèle v0 (le nom
+    du modèle dans la prévision publiée le dit)."""
+    try:
+        cache = CACHE / "cpc"
+        obs = meteo.observes(2009, now.year, cache)
+        info = meteo.connu_a(now, obs, meteo.previsions_utiles(now, cache))
+        lim = now.tz_localize(None).normalize() - pd.Timedelta(days=meteo.RETARD_OBS_JOURS)
+        return info, meteo.hebdo_observe(obs.loc[:lim])
+    except Exception as e:  # noqa: BLE001
+        print(f"météo NOAA indisponible ({e}) : modèle de stockage sans météo")
+        return None
+
+
+def cmd_note(args) -> int:
+    f = note.ecrire(RACINE, _maintenant(args))
+    print(f"note : {f.relative_to(RACINE)}" if f else "note : rien à écrire aujourd'hui")
     return 0
 
 
@@ -78,8 +99,11 @@ def cmd_noter(args) -> int:
 
 def cmd_backtest(args) -> int:
     print("hh_spot", json.dumps(backtest.backtest_hh(eia.telecharger(hh.CODE, CACHE)), indent=1, default=float))
-    print("stockage_l48", json.dumps(backtest.backtest_stockage(eia.telecharger(stockage.CODE, CACHE)),
-                                     indent=1, default=float))
+    stock = eia.telecharger(stockage.CODE, CACHE)
+    print("stockage_l48 v0", json.dumps(backtest.backtest_stockage(stock), indent=1, default=float))
+    obs = meteo.observes(2009, pd.Timestamp.now().year, CACHE / "cpc")
+    print("stockage_l48 v1 météo", json.dumps(backtest.backtest_stockage(stock, obs=obs, cache=CACHE / "cpc"),
+                                              indent=1, default=float))
     return 0
 
 
@@ -99,12 +123,12 @@ def cmd_vitrine(args) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="boucle")
-    ap.add_argument("commande", choices=["prevoir", "horodater", "noter", "backtest", "garde", "vitrine"])
+    ap.add_argument("commande", choices=["prevoir", "horodater", "noter", "note", "backtest", "garde", "vitrine"])
     ap.add_argument("--sortie", default="_site", help="dossier de sortie de la vitrine")
     ap.add_argument("--base", help="commit de référence pour la garde")
     ap.add_argument("--maintenant", help="horodatage UTC forcé (tests uniquement)")
     args = ap.parse_args(argv)
-    return {"prevoir": cmd_prevoir, "horodater": cmd_horodater, "noter": cmd_noter, "backtest": cmd_backtest, "garde": cmd_garde, "vitrine": cmd_vitrine}[args.commande](args)
+    return {"prevoir": cmd_prevoir, "horodater": cmd_horodater, "noter": cmd_noter, "note": cmd_note, "backtest": cmd_backtest, "garde": cmd_garde, "vitrine": cmd_vitrine}[args.commande](args)
 
 
 if __name__ == "__main__":

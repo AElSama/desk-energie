@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import hh, stockage
+from . import hh, meteo, stockage
 from .score import dans_intervalle, pinball
 
 
@@ -46,17 +46,35 @@ def backtest_hh(serie: pd.Series, debut="2016-01-01", fin=None, frequence="W-WED
     return _resume(lignes)
 
 
-def backtest_stockage(stock: pd.Series, debut="2016-01-01") -> dict:
+def emission_stockage(L: pd.Timestamp) -> pd.Timestamp:
+    """Premier run de la boucle après le rapport de la semaine L : le vendredi suivant, 06:15 UTC."""
+    return (pd.Timestamp(L) + pd.Timedelta(days=7, hours=6, minutes=15)).tz_localize("UTC")
+
+
+def backtest_stockage(stock: pd.Series, debut="2016-01-01", obs: pd.DataFrame | None = None,
+                      cache=None, detail: list | None = None) -> dict:
+    """Avec `obs` (degrés-jours observés) : modèle v1 météo, information limitée à meteo.connu_a."""
     stock = stock.dropna().sort_index()
     table = stockage._table(stock)
+    hebdo = None
+    if obs is not None:
+        hebdo = meteo.hebdo_observe(obs)
+        table = stockage.table_meteo(table, hebdo)
     lignes = []
     for i, L in enumerate(stock.index[:-1]):
         if L < pd.Timestamp(debut):
             continue
+        e = emission_stockage(L)
+        arg = None
+        if obs is not None:
+            info = meteo.connu_a(e, obs, meteo.previsions_utiles(e, cache))
+            arg = (info, hebdo.loc[:e.tz_localize(None) - pd.Timedelta(days=meteo.RETARD_OBS_JOURS)])
         try:
-            p = stockage.prevoir(stock.loc[:L], table=table)
+            p = stockage.prevoir(stock.loc[:L], e, table=table, meteo=arg)
         except ValueError:
             continue
+        if detail is not None:
+            detail.append(p)
         r = stockage.realise(stock, p)
         if r is None:
             continue

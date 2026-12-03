@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from . import note as _note
+
 RACINE = Path(__file__).resolve().parent.parent
 
 # Marqueurs binaires du format .ots (opentimestamps-client, attestations)
@@ -46,6 +48,8 @@ CIBLES = {
     },
 }
 SEUIL_CONCLURE = 30
+# Doublon volontaire de registre.SEUIL_TROP_BEAU : la vitrine n'importe pas pandas.
+SEUIL_TROP_BEAU = {"hh_spot": 0.25, "stockage_l48": 0.60}
 
 
 @dataclass
@@ -251,8 +255,10 @@ def tuiles(cible: str, s: dict) -> str:
     if s["notees"] < SEUIL_CONCLURE:
         alerte = (f'<p class="note">{s["notees"]} prévision(s) notée(s) sur {SEUIL_CONCLURE} minimum : '
                   f'échantillon insuffisant pour conclure, résultats affichés à titre indicatif.</p>')
-    if s["notees"] >= 10 and s["skill"] is not None and s["skill"] > 0.25:
-        alerte += '<p class="note alerte">Skill supérieur à 25 % : résultat inhabituel, sous vérification.</p>'
+    seuil = SEUIL_TROP_BEAU.get(cible, 0.25)
+    if s["notees"] >= 10 and s["skill"] is not None and s["skill"] > seuil:
+        alerte += (f'<p class="note alerte">Skill supérieur à {seuil:.0%} : résultat inhabituel, '
+                   'sous vérification.</p>')
     t = [("Émises", str(s["total"])), ("Notées", str(s["notees"])), ("En attente", str(s["en_attente"])),
          ("Skill vs naïf", _pct(s["skill"], True)),
          ("Couverture 80 %", f'{_pct(s["couv_modele"])} <small>naïf {_pct(s["couv_naif"])}</small>')]
@@ -368,7 +374,45 @@ ol li{margin:6px 0}footer{margin-top:56px;color:var(--ink2);font-size:.85rem;bor
 """
 
 
-def page(donnees: dict[str, list[Prevision]], maintenant: datetime) -> str:
+def _md_html(texte: str) -> str:
+    """Markdown minimal des notes générées : titres #/##, puces, paragraphes."""
+    out, liste = [], False
+    for l in texte.splitlines():
+        if l.startswith("- "):
+            if not liste:
+                out.append("<ul>")
+                liste = True
+            out.append(f"<li>{e(l[2:])}</li>")
+            continue
+        if liste:
+            out.append("</ul>")
+            liste = False
+        if l.startswith("## "):
+            out.append(f"<h3>{e(l[3:])}</h3>")
+        elif l.startswith("# "):
+            continue  # le titre est porté par la section
+        elif l.strip():
+            out.append(f'<p class="discret">{e(l)}</p>')
+    if liste:
+        out.append("</ul>")
+    return "".join(out)
+
+
+def section_note(racine: Path) -> str:
+    f = _note.derniere(racine)
+    if f is None:
+        return ""
+    archives = sorted((racine / _note.DOSSIER).glob("*_note_hebdo.md"), reverse=True)
+    liens = " · ".join(f'<a href="notes/hebdo/{e(a.name)}">{e(a.name[:10])}</a>' for a in archives[:12])
+    return f"""
+<section id="note">
+<h2>Note hebdomadaire <small>({e(f.name[:10])})</small></h2>
+<div class="carte">{_md_html(f.read_text(encoding="utf-8"))}</div>
+<p class="discret">Archives : {liens}</p>
+</section>"""
+
+
+def page(donnees: dict[str, list[Prevision]], maintenant: datetime, racine: Path | None = None) -> str:
     toutes = [p for v in donnees.values() for p in v]
     n_btc = sum(p.preuve == "bitcoin" for p in toutes)
     derniere = max((p.emise for p in toutes), default=None)
@@ -393,6 +437,7 @@ quel que soit le résultat.</p>
 </div>
 <p class="discret">Mise à jour le {maintenant:%Y-%m-%d %H:%M} UTC · dernière prévision émise : {derniere_txt}.
 <a href="#verifier">Procédure de vérification</a></p>
+{section_note(racine) if racine else ""}
 {sections}
 <section id="verifier">
 <h2>Procédure de vérification</h2>
@@ -410,13 +455,13 @@ avec le bloc Bitcoin lors de l'exécution automatique suivante (quelques heures)
 <h2>Méthodologie</h2>
 <ul>
 <li><b>Henry Hub</b> : médiane égale au dernier prix (aucune hypothèse directionnelle), incertitude estimée par volatilité EWMA. L'objectif est une meilleure calibration du risque que la référence naïve.</li>
-<li><b>Stockage US</b> : moyenne 5 ans corrigée de l'anomalie des 4 dernières semaines (persistance des écarts liés à la météo).</li>
+<li><b>Stockage US</b> : moyenne 5 ans corrigée de l'anomalie des 4 dernières semaines et, depuis décembre 2026, de l'écart des degrés-jours de la semaine cible (NOAA CPC, pondérés gaz pour le chauffage, population pour la climatisation) à ceux des 5 mêmes semaines passées. Seules les observations et prévisions météo publiées avant l'émission sont utilisées.</li>
 <li><b>Score</b> : perte quantile moyenne sur 7 quantiles (5 % à 95 %), skill = 1 − perte modèle / perte naïf. Couverture 80 % : part des réalisations tombées dans l'intervalle 10 %–90 %, à comparer à 80 %.</li>
-<li><b>Limites</b> : en backtest, les modèles ne devancent que marginalement la référence naïve (+1,4 % et +1,3 %). Ce résultat n'a pas valeur de preuve, les modèles ayant été choisis avec connaissance du passé. Seules les prévisions horodatées ci-dessus font foi, et aucune conclusion n'est tirée en deçà de {SEUIL_CONCLURE} prévisions notées par cible.</li>
+<li><b>Limites</b> : en backtest, le modèle Henry Hub ne devance que marginalement la référence naïve (+1,4 %) ; le modèle de stockage avec météo la devance nettement (+41 %, erreur absolue moyenne de 19 Bcf contre 30, couverture 80 % de 73 %, donc intervalles un peu étroits), mais reste loin des 5 à 7 Bcf d'erreur du consensus des analystes. Ce résultat n'a pas valeur de preuve, les modèles ayant été choisis avec connaissance du passé. Seules les prévisions horodatées ci-dessus font foi, et aucune conclusion n'est tirée en deçà de {SEUIL_CONCLURE} prévisions notées par cible.</li>
 </ul>
 </section>
 <footer>
-Données réalisées : U.S. Energy Information Administration (EIA), domaine public. Aucun prix de bourse sous licence n'est publié ici.
+Données réalisées : U.S. Energy Information Administration (EIA), domaine public. Degrés-jours : NOAA Climate Prediction Center, domaine public. Aucun prix de bourse sous licence n'est publié ici.
 Analyse statistique, ne constituant pas un conseil en investissement ni une recommandation d'achat ou de vente.
 Page générée automatiquement par GitHub Actions à partir des fichiers publiés.
 </footer>
@@ -439,7 +484,10 @@ def construire(racine: Path, sortie: Path, maintenant: datetime | None = None) -
             ots = src.with_name(src.name + ".ots")
             if ots.exists():
                 shutil.copy2(ots, d / ots.name)
-    (sortie / "index.html").write_text(page(donnees, maintenant), encoding="utf-8")
+    d_notes = racine / _note.DOSSIER
+    if d_notes.exists():
+        shutil.copytree(d_notes, sortie / _note.DOSSIER)
+    (sortie / "index.html").write_text(page(donnees, maintenant, racine), encoding="utf-8")
     (sortie / ".nojekyll").write_text("", encoding="utf-8")
     return sortie / "index.html"
 

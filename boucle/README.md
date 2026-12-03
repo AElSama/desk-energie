@@ -40,6 +40,40 @@ moment. Le score est la perte quantile moyenne (pinball). Skill = 1 - perte mod�
 - `stockage_l48` : moyenne 5 ans + alpha + beta × écart moyen des 4 dernières semaines à leur
   moyenne 5 ans (les anomalies météo persistent). Quantiles des résidus de la même saison.
 
+## Modèle v1 du stockage : la météo (décembre 2026)
+
+`m5_anomalie_meteo_v1` = v0 + gamma_h × écart HDD + gamma_c × écart CDD de la semaine cible à ceux
+des 5 mêmes semaines que le naïf. Degrés-jours NOAA CPC (`meteo.py`, domaine public, sans clé) :
+HDD pondérés par les clients chauffés au gaz, CDD pondérés par la population, ligne CONUS.
+
+Ce que le modèle sait à l'émission (vendredi 06:15 UTC), et rien de plus : les observations jusqu'à
+E-3 (délai de mise en ligne constaté chez CPC) et les prévisions NOAA émises au plus tard la veille,
+archivées par CPC depuis 2014. La semaine cible (samedi à vendredi) est alors à moitié écoulée :
+4 jours observés, 3 jours prévus. Le backtest rejoue exactement cette règle (`meteo.connu_a`).
+Si NOAA est injoignable, la boucle publie le v0 et le nom du modèle dans le fichier le dit.
+
+| Variante (2016 à 2026, n = 467) | Skill pinball | Erreur absolue moyenne | Couverture 80 % |
+|---|---|---|---|
+| v0 (sans météo) | +1,2 % | 30,0 Bcf | 78 % |
+| **v1 : observé jusqu'à E-3 + prévisions NOAA** | **+40,6 %** | **18,6 Bcf** | **73 %** |
+| v1 sans prévisions (jours manquants = climatologie) | +26,7 % | 21,7 Bcf | 70 % |
+| v1 « oracle » (météo réalisée de toute la semaine) | +42,2 % | 18,2 Bcf | 75 % |
+
+Pourquoi +40 % n'est pas une fuite : le gain vient surtout de ce que la semaine cible est en grande
+partie passée à l'émission, ce que font aussi les analystes. L'oracle, qui triche avec la météo
+réalisée, ne fait que 1,6 point de mieux : les prévisions à 1-3 jours sont déjà très bonnes, et
+la vraie météo n'apporte presque rien en plus. Le gain tient sur les deux sous-périodes (+36 % en
+2016-2020, +45 % en 2021-2026) et se concentre en hiver (+58 %, contre +10 % l'été, où la
+climatisation pèse moins et de façon moins linéaire). Limites : intervalles trop étroits (73 %
+de couverture pour 80 % visés, car les résidus d'apprentissage sont calculés avec la météo observée,
+plus précise que celle dont on dispose à l'émission) et 18,6 Bcf d'erreur, encore loin des 5 à
+7 Bcf du consensus (qui utilise aussi les flux de pipeline, la production et le nucléaire).
+
+Henry Hub : testé, rien gagné. Révision de la prévision NOAA entre la dernière cotation et
+l'émission, appliquée en hiver à la médiane avec un coefficient réestimé chaque semaine : -0,3 %
+de skill par rapport au v0 hors échantillon (2017 à 2026, n = 489). Le marché intègre la météo plus
+vite que nous ; le modèle Henry Hub reste donc le v0.
+
 ## Backtest walk-forward (données jusqu'au 1er décembre 2026)
 
 Ce n'est pas une preuve : le modèle a été choisi en connaissant le passé. Seules les
@@ -48,15 +82,18 @@ prévisions horodatées dans `previsions/` prouvent quelque chose.
 | Cible | Période | n | Skill pinball | Couverture 80 % modèle / naïf | Erreur absolue moyenne modèle / naïf |
 |---|---|---|---|---|---|
 | `hh_spot` | 2016 à 2026, hebdo | 568 | +1,4 % | 82 % / 74 % | 0,375 / 0,375 $/MMBtu |
-| `stockage_l48` | 2017 à 2026, hebdo | 466 | +1,3 % | 78 % / 78 % | 30,1 / 30,1 Bcf |
+| `stockage_l48` v0 | 2017 à 2026, hebdo | 466 | +1,3 % | 78 % / 78 % | 30,1 / 30,1 Bcf |
+| `stockage_l48` v1 météo | 2016 à 2026, hebdo | 467 | +40,6 % | 73 % / 78 % | 18,6 / 30,1 Bcf |
 
 Lecture honnête : le modèle bat à peine le naïf. Sur le Henry Hub, il calibre mieux le
 risque (82 % de couverture pour 80 % visés, contre 74 % pour le naïf) mais ne prédit pas la
-direction. Sur le stockage, l'écart de 30 Bcf est loin des 5 à 7 Bcf du consensus des
-analystes : il manque la météo (degrés-jours NOAA, domaine public), c'est la prochaine étape.
+direction. Sur le stockage, la météo fait passer l'erreur de 30 à 18,6 Bcf (détail ci-dessous).
 
 ## Règles et limites
 
+- Note hebdomadaire : chaque vendredi (lundi en rattrapage), `python -m boucle note` écrit
+  `notes/hebdo/<date>_note_hebdo.md` à partir des prévisions et des scores, sans intervention ni
+  opinion. Jamais réécrite. La vitrine affiche la dernière et les archives.
 - Données : U.S. Energy Information Administration, domaine public, réutilisation libre avec
   mention de la source. Aucune clé d'API, aucun secret. Les fichiers bruts ne sont pas versionnés
   (cache local `boucle/.cache/`, ignoré par git) ; seules les valeurs réalisées utilisées pour
@@ -78,6 +115,7 @@ pip install -r boucle/requirements.txt
 python -m pytest boucle/tests       # tests sur données synthétiques, sans réseau
 python -m boucle prevoir            # émet ce qui est dû, n'écrase jamais rien
 python -m boucle noter              # recalcule scores/
+python -m boucle note               # note hebdo (vendredi)
 python -m boucle backtest           # backtest walk-forward
 python -m boucle garde --base <sha> # vérifie l'ajout seul dans previsions/
 ```
