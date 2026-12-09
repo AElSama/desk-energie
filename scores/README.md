@@ -1,6 +1,6 @@
 # Scores des prévisions publiques
 
-Mis à jour le 2026-12-08 18:18 UTC, recalculé à chaque run à partir de
+Mis à jour le 2026-12-09 20:52 UTC, recalculé à chaque run à partir de
 `previsions/` et des données EIA publiées. Skill = 1 - perte du modèle / perte du naïf
 (perte quantile moyenne, plus petit = mieux). Skill > 0 : le modèle bat le naïf.
 
