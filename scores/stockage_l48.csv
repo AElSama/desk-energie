@@ -1,2 +1,3 @@
 fichier,emise_le_utc,cible,statut,date_observation,realise,mediane_modele,mediane_naif,pinball_modele,pinball_naif,dans_80_modele,dans_80_naif,modele_challenger,mediane_challenger,pinball_challenger,dans_80_challenger
-semaine-2026-12-04.json,2026-12-04T14:48:18+00:00,2026-12-04,en_attente,,,,,,,,,,,,
+semaine-2026-12-04.json,2026-12-04T14:48:18+00:00,2026-12-04,notee,2026-12-04,-23.0,-24.38,-113.0,2.6005,27.05286,True,False,m5_meteo_regions_biais_v2b,-23.41,1.82157,True
+semaine-2026-12-11.json,2026-12-10T22:35:35+00:00,2026-12-11,en_attente,,,,,,,,,,,,
