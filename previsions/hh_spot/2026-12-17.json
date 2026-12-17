@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "emise_le_utc": "2026-12-17T12:58:37+00:00",
+  "code_commit": "84c9e4983b44a9542a26080655580267a00d478a",
+  "source": "U.S. Energy Information Administration (EIA), domaine public, série RNGWHHD",
+  "cible": "hh_spot",
+  "unite": "USD/MMBtu",
+  "date_cible": "2026-12-24",
+  "horizon_jours_ouvres": 7,
+  "derniere_observation": "2026-12-15",
+  "modele": {
+    "nom": "ewma_rw_v0",
+    "quantiles": {
+      "0.05": 2.5258,
+      "0.10": 2.7581,
+      "0.25": 3.0995,
+      "0.50": 3.29,
+      "0.75": 3.5551,
+      "0.90": 3.9045,
+      "0.95": 4.2065
+    }
+  },
+  "naif": {
+    "nom": "rw_vol_historique",
+    "quantiles": {
+      "0.05": 2.5124,
+      "0.10": 2.733,
+      "0.25": 3.0386,
+      "0.50": 3.29,
+      "0.75": 3.5583,
+      "0.90": 3.9199,
+      "0.95": 4.2384
+    }
+  }
+}
