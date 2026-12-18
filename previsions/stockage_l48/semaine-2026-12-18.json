@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "emise_le_utc": "2026-12-18T12:39:55+00:00",
+  "code_commit": "572462e9f18cfa536d33b29c08317cdb5ebbde85",
+  "source": "U.S. Energy Information Administration (EIA), domaine public, série NW2_EPG0_SWO_R48_BCF",
+  "cible": "stockage_l48",
+  "unite": "Bcf",
+  "semaine_cible": "2026-12-18",
+  "limite_emission_utc": "2026-12-24T14:00:00+00:00",
+  "derniere_observation": "2026-12-11",
+  "modele": {
+    "nom": "m5_anomalie_meteo_v1",
+    "quantiles": {
+      "0.05": -132.13,
+      "0.10": -124.16,
+      "0.25": -105.66,
+      "0.50": -92.31,
+      "0.75": -78.62,
+      "0.90": -60.42,
+      "0.95": -48.72
+    },
+    "parametres": {
+      "alpha": -2.129,
+      "beta": 0.1668,
+      "anomalie_4s": 35.6,
+      "n_apprentissage": 619,
+      "gamma_hdd": -1.6777,
+      "gamma_cdd": -1.5967,
+      "ecart_hdd": 0.4,
+      "ecart_cdd": -1.6,
+      "jours_meteo_prevus": 3
+    }
+  },
+  "naif": {
+    "nom": "moyenne_5_ans",
+    "quantiles": {
+      "0.05": -234.0,
+      "0.10": -200.4,
+      "0.25": -142.3,
+      "0.50": -98.0,
+      "0.75": -68.6,
+      "0.90": -30.6,
+      "0.95": -13.8
+    }
+  },
+  "source_meteo": "NOAA Climate Prediction Center (CPC), degrés-jours pondérés, domaine public",
+  "challenger": {
+    "nom": "m5_meteo_regions_biais_v2b",
+    "quantiles": {
+      "0.05": -136.57,
+      "0.10": -130.3,
+      "0.25": -120.31,
+      "0.50": -108.69,
+      "0.75": -95.75,
+      "0.90": -84.13,
+      "0.95": -78.5
+    },
+    "semaine_a_risque": false,
+    "parametres": {
+      "froid_anormal_sud_hdd": 32.9,
+      "erreur_attendue_bcf": 14.3,
+      "residu_semaine_precedente": 0.44,
+      "residu_3_semaines_avant": -2.16,
+      "coef_residu_1": 0.3457,
+      "coef_residu_2": 0.4571,
+      "ecart_hdd": 0.4,
+      "ecart_cdd": -1.6,
+      "ecart_hdd_E": -27.5,
+      "ecart_hdd_MW": 8.4,
+      "ecart_hdd_SC": 32.9,
+      "ecart_hdd_W": 12.4,
+      "n_apprentissage": 619
+    }
+  }
+}
